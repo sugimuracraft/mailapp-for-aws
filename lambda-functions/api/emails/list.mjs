@@ -1,4 +1,4 @@
-// function name: SaintSouthMailService-ListEmails
+// function name: ExampleMailService-ListEmails
 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { QueryCommand, DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';

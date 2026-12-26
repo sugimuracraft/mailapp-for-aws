@@ -9,3 +9,31 @@ services:
       - ./front/core:/code
     ports:
       - 14200:4200
+
+  # Terraform はホストにインストールせず、このコンテナ内で実行する。
+  #   docker compose build terraform
+  #   docker compose run --rm terraform init
+  #   docker compose run --rm terraform plan
+  #   docker compose run --rm terraform apply
+  #   （コンテナを起動したまま使う場合）docker compose exec terraform init
+  terraform:
+    build:
+      context: ./
+      dockerfile: ./docker/terraform/Dockerfile
+    working_dir: /code
+    volumes:
+      - ./infra:/code
+      # Lambda 関数のソース（Terraform が zip 化する）
+      - ./lambda-functions:/lambda-functions:ro
+      # AWS 認証情報をコンテナに引き継ぐ（環境変数 or ~/.aws をそのまま使う）
+      - ${HOME}/.aws:/root/.aws:ro
+    environment:
+      - AWS_PROFILE=${AWS_PROFILE}
+      - AWS_REGION=${AWS_REGION:-us-west-2}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_SESSION_TOKEN=${AWS_SESSION_TOKEN}
+      # Lambda ソース（lambda-functions/）のパスをコンテナ内の絶対パスで渡す。
+      # infra/ だけを /code にマウントしているため、相対パスでは解決できない。
+      - TF_VAR_lambda_source_dir=/lambda-functions
+    command: sleep infinity

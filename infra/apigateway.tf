@@ -1,0 +1,289 @@
+# ---------------------------------------------------------------------------
+# API Gateway (REST) + Cognito Authorizer
+#   event.context.email / event.context.sub を Lambda に渡すため、
+#   Authorizer は Cognito User Pool を直接使用する。
+# ---------------------------------------------------------------------------
+
+resource "aws_api_gateway_rest_api" "this" {
+  name        = "${var.project_name}-mail-api"
+  description = "メール受信箱 API"
+
+  endpoint_configuration {
+    types = ["REGIONAL"]
+  }
+
+  tags = merge(var.tags, { Name = "${var.project_name}-mail-api" })
+
+  # import 戦略（ADR 0004）:
+  #   既存リソースは EDGE エンドポイントのため、差分が出る項目を無視する。
+  #   後で段階的に差分を解消する（ADR 0004 の改善点リスト参照）。
+  lifecycle {
+    ignore_changes = [
+      endpoint_configuration, # 既存: EDGE / Terraform: REGIONAL
+    ]
+  }
+}
+
+# Cognito User Pool を検証する Authorizer
+resource "aws_api_gateway_authorizer" "cognito" {
+  name                             = "cognito"
+  rest_api_id                      = aws_api_gateway_rest_api.this.id
+  type                             = "COGNITO_USER_POOLS"
+  provider_arns                    = [aws_cognito_user_pool.this.arn]
+  authorizer_result_ttl_in_seconds = 300
+}
+
+resource "aws_api_gateway_resource" "emails" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_rest_api.this.root_resource_id
+  path_part   = "emails"
+}
+
+resource "aws_api_gateway_resource" "email_by_id" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_resource.emails.id
+  path_part   = "{messageId}"
+}
+
+# ---------------------------------------------------------------------------
+# メソッド / 統合定義
+# ---------------------------------------------------------------------------
+
+locals {
+  # Authorizer を通すメソッド定義
+  api_methods = {
+    list = {
+      resource_id = aws_api_gateway_resource.emails.id
+      http_method = "GET"
+      lambda      = module.api_list_emails.invoke_arn
+    }
+    retrieve = {
+      resource_id = aws_api_gateway_resource.email_by_id.id
+      http_method = "GET"
+      lambda      = module.api_retrieve_email.invoke_arn
+    }
+    delete = {
+      resource_id = aws_api_gateway_resource.email_by_id.id
+      http_method = "DELETE"
+      lambda      = module.api_delete_email.invoke_arn
+    }
+  }
+}
+
+resource "aws_api_gateway_method" "this" {
+  for_each = local.api_methods
+
+  rest_api_id   = aws_api_gateway_rest_api.this.id
+  resource_id   = each.value.resource_id
+  http_method   = each.value.http_method
+  authorization = "COGNITO_USER_POOLS"
+  authorizer_id = aws_api_gateway_authorizer.cognito.id
+
+  request_parameters = each.key == "list" ? {
+    "method.request.querystring.k" = false
+    } : {
+    "method.request.path.messageId" = true
+  }
+}
+
+resource "aws_api_gateway_integration" "this" {
+  for_each = local.api_methods
+
+  rest_api_id             = aws_api_gateway_rest_api.this.id
+  resource_id             = each.value.resource_id
+  http_method             = aws_api_gateway_method.this[each.key].http_method
+  integration_http_method = "POST"
+  type                    = "AWS_PROXY"
+  uri                     = each.value.lambda
+}
+
+# ---------------------------------------------------------------------------
+# CORS（OPTIONS メソッド）
+# ---------------------------------------------------------------------------
+
+locals {
+  cors_resources = {
+    emails      = aws_api_gateway_resource.emails.id
+    email_by_id = aws_api_gateway_resource.email_by_id.id
+  }
+
+  cors_allow_methods = {
+    emails      = "'GET,OPTIONS'"
+    email_by_id = "'GET,DELETE,OPTIONS'"
+  }
+}
+
+resource "aws_api_gateway_method" "options" {
+  for_each = local.cors_resources
+
+  rest_api_id   = aws_api_gateway_rest_api.this.id
+  resource_id   = each.value
+  http_method   = "OPTIONS"
+  authorization = "NONE"
+
+  request_parameters = each.key == "emails" ? {
+    "method.request.querystring.k" = false
+    } : {
+    "method.request.path.messageId" = true
+  }
+}
+
+resource "aws_api_gateway_integration" "options" {
+  for_each = local.cors_resources
+
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  resource_id = each.value
+  http_method = aws_api_gateway_method.options[each.key].http_method
+  type        = "MOCK"
+
+  request_templates = {
+    "application/json" = "{\"statusCode\": 200}"
+  }
+}
+
+resource "aws_api_gateway_method_response" "options" {
+  for_each = local.cors_resources
+
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  resource_id = each.value
+  http_method = aws_api_gateway_method.options[each.key].http_method
+  status_code = "200"
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Headers" = true
+    "method.response.header.Access-Control-Allow-Methods" = true
+    "method.response.header.Access-Control-Allow-Origin"  = true
+  }
+
+  response_models = {
+    "application/json" = "Empty"
+  }
+}
+
+resource "aws_api_gateway_integration_response" "options" {
+  for_each = local.cors_resources
+
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  resource_id = each.value
+  http_method = aws_api_gateway_method.options[each.key].http_method
+  status_code = aws_api_gateway_method_response.options[each.key].status_code
+
+  response_parameters = {
+    "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token'"
+    "method.response.header.Access-Control-Allow-Methods" = local.cors_allow_methods[each.key]
+    "method.response.header.Access-Control-Allow-Origin"  = var.cors_allow_origin
+  }
+
+  depends_on = [aws_api_gateway_integration.options]
+}
+
+# ---------------------------------------------------------------------------
+# ステージ / デプロイ / スロットリング
+# ---------------------------------------------------------------------------
+
+resource "aws_api_gateway_deployment" "this" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+
+  # メソッド / 統合の変化をデプロイに反映する
+  triggers = {
+    methods      = join(",", [for m in aws_api_gateway_method.this : m.id])
+    integrations = join(",", [for i in aws_api_gateway_integration.this : i.id])
+  }
+
+  depends_on = [
+    aws_api_gateway_integration.this,
+    aws_api_gateway_integration_response.options,
+  ]
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_cloudwatch_log_group" "api_access" {
+  name              = "/aws/apigateway/${var.project_name}-mail-api-${var.api_stage_name}"
+  retention_in_days = var.lambda_log_retention_days
+
+  tags = merge(var.tags, { Name = "${var.project_name}-mail-api-access" })
+}
+
+resource "aws_api_gateway_stage" "this" {
+  rest_api_id   = aws_api_gateway_rest_api.this.id
+  deployment_id = aws_api_gateway_deployment.this.id
+  stage_name    = var.api_stage_name
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.api_access.arn
+    format          = "$context.requestId $context.httpMethod $context.path $context.status $context.responseLatency"
+  }
+
+  tags = merge(var.tags, { Name = "${var.project_name}-mail-api-${var.api_stage_name}" })
+}
+
+resource "aws_api_gateway_method_settings" "this" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  stage_name  = aws_api_gateway_stage.this.stage_name
+  method_path = "*/*"
+
+  settings {
+    throttling_rate_limit  = var.api_throttle_rate_limit
+    throttling_burst_limit = var.api_throttle_burst_limit
+    metrics_enabled        = true
+    logging_level          = "ERROR"
+    data_trace_enabled     = false
+  }
+}
+
+# ---------------------------------------------------------------------------
+# カスタムドメイン（api_domain_name 指定時のみ）
+#   regional エンドポイント用なので ACM 証明書は us-east-1 に作成する。
+# ---------------------------------------------------------------------------
+
+resource "aws_api_gateway_domain_name" "this" {
+  count = var.api_domain_name == null ? 0 : 1
+
+  domain_name              = var.api_domain_name
+  regional_certificate_arn = local.api_acm_certificate_arn
+
+  endpoint_configuration {
+    types = ["REGIONAL"]
+  }
+
+  tags = merge(var.tags, { Name = var.api_domain_name })
+}
+
+resource "aws_api_gateway_base_path_mapping" "this" {
+  count = var.api_domain_name == null ? 0 : 1
+
+  api_id      = aws_api_gateway_rest_api.this.id
+  stage_name  = aws_api_gateway_stage.this.stage_name
+  domain_name = aws_api_gateway_domain_name.this[0].domain_name
+}
+
+resource "aws_route53_record" "api_alias_a" {
+  count = var.api_domain_name == null || var.route53_zone_name == null ? 0 : 1
+
+  zone_id = data.aws_route53_zone.this[0].zone_id
+  name    = var.api_domain_name
+  type    = "A"
+
+  alias {
+    name                   = aws_api_gateway_domain_name.this[0].regional_domain_name
+    zone_id                = aws_api_gateway_domain_name.this[0].regional_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "api_alias_aaaa" {
+  count = var.api_domain_name == null || var.route53_zone_name == null ? 0 : 1
+
+  zone_id = data.aws_route53_zone.this[0].zone_id
+  name    = var.api_domain_name
+  type    = "AAAA"
+
+  alias {
+    name                   = aws_api_gateway_domain_name.this[0].regional_domain_name
+    zone_id                = aws_api_gateway_domain_name.this[0].regional_zone_id
+    evaluate_target_health = false
+  }
+}

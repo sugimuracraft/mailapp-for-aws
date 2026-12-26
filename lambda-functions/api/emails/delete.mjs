@@ -1,4 +1,4 @@
-// function name: SaintSouthMailService-DeleteEmail
+// function name: ExampleMailService-DeleteEmail
 
 import {
     DeleteObjectCommand,
