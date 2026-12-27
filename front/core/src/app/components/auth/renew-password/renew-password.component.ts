@@ -1,5 +1,4 @@
-
-import { Component, OnDestroy } from '@angular/core';
+import { Component, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { CognitoUserSession } from 'amazon-cognito-identity-js';
@@ -11,6 +10,7 @@ import { AuthService } from '../../../services/auth/auth.service';
   selector: 'app-renew-password',
   imports: [ReactiveFormsModule],
   templateUrl: './renew-password.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './renew-password.component.scss',
 })
 export class RenewPasswordComponent implements OnDestroy {

@@ -1,5 +1,4 @@
-
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { CognitoUserSession } from 'amazon-cognito-identity-js';
@@ -15,15 +14,9 @@ import { AuthService, NewPasswordRequiredArgs } from '../../../services/auth/aut
 @Component({
   selector: 'app-signin',
   standalone: true,
-  imports: [
-    ReactiveFormsModule,
-    MatButtonModule,
-    MatCardModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatSnackBarModule
-],
+  imports: [ReactiveFormsModule, MatButtonModule, MatCardModule, MatFormFieldModule, MatInputModule, MatSnackBarModule],
   templateUrl: './signin.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./signin.component.scss'],
 })
 export class SigninComponent implements OnInit, OnDestroy {
@@ -45,9 +38,7 @@ export class SigninComponent implements OnInit, OnDestroy {
 
     this.subscriptions.add(authService.onError$.subscribe(this.handleError.bind(this)));
     this.subscriptions.add(authService.onSignIn$.subscribe(this.handleSignIn.bind(this)));
-    this.subscriptions.add(
-      authService.onNewPasswordRequired$.subscribe(this.handleNewPasswordRequired.bind(this)),
-    );
+    this.subscriptions.add(authService.onNewPasswordRequired$.subscribe(this.handleNewPasswordRequired.bind(this)));
   }
 
   ngOnInit(): void {

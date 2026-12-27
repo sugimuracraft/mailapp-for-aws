@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, inject, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, inject, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -24,6 +24,7 @@ import { forkJoin, Subscription } from 'rxjs';
     MatButtonModule,
   ],
   templateUrl: './email-list.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './email-list.component.scss',
 })
 export class EmailListComponent implements OnInit, OnDestroy {
@@ -61,9 +62,7 @@ export class EmailListComponent implements OnInit, OnDestroy {
     this.snackbarRef = this.snackbar.open('Request emails...');
     // EmailService.items が唯一のステータスストア。onChanged$ で更新を購読し、
     // bulkRead / bulkDelete / detail 遷移からの既読化・削除を即座に反映する。
-    this.subscriptions.add(
-      this.emailService.onChanged$.subscribe(() => this.handleList()),
-    );
+    this.subscriptions.add(this.emailService.onChanged$.subscribe(() => this.handleList()));
     this.subscriptions.add(this.emailService.list$().subscribe(() => this.handleList()));
   }
 
@@ -82,7 +81,7 @@ export class EmailListComponent implements OnInit, OnDestroy {
       this.snackbarRef = null;
     }
     if (this.emails.length <= 0) {
-      this.snackbar.open('No message.', 'OK', {'duration': 3000});
+      this.snackbar.open('No message.', 'OK', { duration: 3000 });
     }
     this.stored = this.emailService.stored;
     this.hasNext = this.emailService.hasNext;
@@ -142,7 +141,7 @@ export class EmailListComponent implements OnInit, OnDestroy {
         this.snackbarRef.dismiss();
         this.snackbarRef = null;
       }
-      this.snackbar.open('Read completed.', 'OK', {duration: 3000});
+      this.snackbar.open('Read completed.', 'OK', { duration: 3000 });
     });
   }
 
@@ -158,7 +157,7 @@ export class EmailListComponent implements OnInit, OnDestroy {
         this.snackbarRef.dismiss();
         this.snackbarRef = null;
       }
-      this.snackbar.open('Delete completed.', 'OK', {duration: 3000});
+      this.snackbar.open('Delete completed.', 'OK', { duration: 3000 });
     });
   }
 
