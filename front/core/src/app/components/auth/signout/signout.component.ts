@@ -1,4 +1,4 @@
-import { Component, OnDestroy } from '@angular/core';
+import { Component, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -9,6 +9,7 @@ import { AuthService } from '../../../services/auth/auth.service';
   selector: 'app-signout',
   imports: [ReactiveFormsModule],
   templateUrl: './signout.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './signout.component.scss',
 })
 export class SignoutComponent implements OnDestroy {

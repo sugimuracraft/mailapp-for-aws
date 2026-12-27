@@ -1,6 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { of } from 'rxjs';
 
 import { EmailDetailComponent } from './email-detail.component';
+import { EmailService } from '../../../services/email/email.service';
 
 describe('EmailDetailComponent', () => {
   let component: EmailDetailComponent;
@@ -8,7 +11,11 @@ describe('EmailDetailComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      declarations: [EmailDetailComponent],
+      imports: [EmailDetailComponent],
+      providers: [
+        { provide: EmailService, useValue: { getEmail: () => of(null) } },
+        { provide: Router, useValue: { navigate: jasmine.createSpy('navigate') } },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(EmailDetailComponent);

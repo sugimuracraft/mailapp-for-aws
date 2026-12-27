@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, Input, OnDestroy } from '@angular/core';
+import { Component, Input, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import PostalMime from 'postal-mime';
 
@@ -10,6 +10,7 @@ import { Subscription } from 'rxjs';
   selector: 'app-email-detail',
   imports: [CommonModule],
   templateUrl: './email-detail.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './email-detail.component.scss',
 })
 export class EmailDetailComponent implements OnDestroy {
@@ -31,9 +32,7 @@ export class EmailDetailComponent implements OnDestroy {
     // 前メールの購読を解除してから新しい retrieve を開始する。
     this.subscriptions.unsubscribe();
     this.subscriptions = new Subscription();
-    this.subscriptions.add(
-      this.emailService.retrieve$(messageId).subscribe(this.handleRetrieveEmail.bind(this)),
-    );
+    this.subscriptions.add(this.emailService.retrieve$(messageId).subscribe(this.handleRetrieveEmail.bind(this)));
   }
 
   ngOnDestroy(): void {
