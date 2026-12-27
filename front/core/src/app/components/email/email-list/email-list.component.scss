@@ -1,8 +1,132 @@
-mat-form-field {
-  width: 300px;
-  margin: 0 20px;
+// ---------------------------------------------------------------------------
+// メール一覧（ADR-0008 Phase 3）
+// レイアウト（.page-layout）は styles.scss の共通クラスを使用する。
+// ---------------------------------------------------------------------------
+
+// ツールバー（3-a）: アプリ名左・サインアウト右。角丸でカードと調和させる。
+.mail-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  border-radius: 1rem;
+
+  &__icon {
+    color: inherit;
+  }
+
+  &__title {
+    font: var(--mat-sys-title-large);
+    letter-spacing: 0.02em;
+  }
+
+  &__spacer {
+    flex: 1 1 auto;
+  }
 }
 
+// アクションバー（3-a）: 一括操作（アクション選択 + 実行ボタン）。
+.action-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+
+  &__select {
+    width: 20rem;
+    max-width: 100%;
+  }
+}
+
+// テーブル card（3-b）: 角丸・影。テーブルは card 端まで広げ、
+// overflow: hidden で角丸からはみ出さないようにする。
+.mail-table-card {
+  padding: 0;
+  overflow: hidden;
+
+  table {
+    width: 100%;
+  }
+}
+
+// 未読メールの視認性向上（3-b）。
+// 太字はセル側の .status.new（既存クラス）で付与し、ここでは行左端の
+// アクセントカラーとアイコンのスタイルを定義する。
 .status.new {
   font-weight: bold;
+}
+
+tr.row-unread td:first-child {
+  border-left: 0.25rem solid var(--mat-sys-primary);
+}
+
+// 行ホバー時のハイライト（3-b）。
+tr.mat-mdc-row:hover td {
+  background-color: color-mix(in srgb, var(--mat-sys-primary) 6%, transparent);
+}
+
+// 件名セル（3-b）: クリック可能行のポインタカーソル + ホバー時の色変化。
+.cell-subject {
+  cursor: pointer;
+
+  &:hover {
+    color: var(--mat-sys-primary);
+  }
+
+  &__unread {
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-right: 0.375rem;
+    font-size: 1.125rem;
+    line-height: 1.125rem;
+    vertical-align: -0.25em;
+    color: var(--mat-sys-primary);
+  }
+}
+
+// 空状態（3-c）: アイコン + メッセージを中央に配置する。
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 4rem 1.5rem;
+
+  &__icon {
+    width: 3rem;
+    height: 3rem;
+    font-size: 3rem;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  &__message {
+    margin: 0;
+    font: var(--mat-sys-body-large);
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+// ページ送りボタン（3-c）: 中央配置。
+.load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+
+// ---------------------------------------------------------------------------
+// レスポンシブ調整（ADR-0008 Phase 5-c）
+// モバイル幅ではテーブルの列崩れを防ぐため横スクロールにする（ADR「横スクロール or
+// カードリスト表示」の横スクロール採用。カードリストは DOM 構造の変更が大きく
+// リスクが高いため不採用）。card の overflow: hidden（角丸用）は y 軸維持で、
+// x 軸のみスクロール可能にする。min-width で列の潰れを防ぐ。
+// ---------------------------------------------------------------------------
+@media (max-width: 600px) {
+  .mail-table-card {
+    overflow-x: auto;
+  }
+
+  .mail-table-card table {
+    min-width: 34rem;
+  }
 }

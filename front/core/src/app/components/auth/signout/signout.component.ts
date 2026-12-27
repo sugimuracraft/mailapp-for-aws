@@ -1,13 +1,16 @@
 import { Component, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { Subscription } from 'rxjs';
 
 import { AuthService } from '../../../services/auth/auth.service';
 
 @Component({
   selector: 'app-signout',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, MatButtonModule, MatIconModule, MatTooltipModule],
   templateUrl: './signout.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './signout.component.scss',

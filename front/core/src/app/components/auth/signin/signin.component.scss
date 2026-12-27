@@ -1,18 +1,2 @@
-mat-card {
-    max-width: 40rem;
-    margin: 0 auto;
-
-    mat-card-title {
-        text-align: center;
-    }
-
-    form {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-
-        mat-form-field {
-            width: 24rem;
-        }
-    }
-}
+// カード・レイアウト・ロゴは共通スタイル（styles.scss の .auth-layout /
+// .auth-card / .auth-brand / .auth-actions）で定義している。

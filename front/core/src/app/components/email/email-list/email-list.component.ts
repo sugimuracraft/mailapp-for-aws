@@ -7,7 +7,11 @@ import { MatTableModule } from '@angular/material/table';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { MatButtonModule } from '@angular/material/button';
+import { MatToolbarModule } from '@angular/material/toolbar';
+import { MatCardModule } from '@angular/material/card';
+import { MatIconModule } from '@angular/material/icon';
 
+import { environment } from '../../../../environments/environment';
 import { Email, EmailService } from '../../../services/email/email.service';
 import { SignoutComponent } from '../../auth/signout/signout.component';
 import { forkJoin, Subscription } from 'rxjs';
@@ -22,6 +26,9 @@ import { forkJoin, Subscription } from 'rxjs';
     MatTableModule,
     MatSelectModule,
     MatButtonModule,
+    MatToolbarModule,
+    MatCardModule,
+    MatIconModule,
   ],
   templateUrl: './email-list.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -30,10 +37,15 @@ import { forkJoin, Subscription } from 'rxjs';
 export class EmailListComponent implements OnInit, OnDestroy {
   @ViewChild('checkboxTable', { static: true }) checkboxTable!: ElementRef;
 
+  /** サービス名（ADR-0008 Phase 6）: environment.mailAppName を参照する。 */
+  protected appName = environment.mailAppName;
+
   protected snackbar: MatSnackBar;
   protected snackbarRef: MatSnackBarRef<TextOnlySnackBar> | null;
   protected stored: boolean;
   protected hasNext: boolean;
+  /** 初回ロード完了フラグ。空状態表示の誤表示（ロード中の一瞬）を防ぐために使う（ADR-0008 3-c）。 */
+  protected loaded: boolean;
   protected actions: any[];
   protected selectedAction: string;
   protected bulkRequesting: boolean;
@@ -49,6 +61,7 @@ export class EmailListComponent implements OnInit, OnDestroy {
     this.snackbarRef = null;
     this.stored = false;
     this.hasNext = false;
+    this.loaded = false;
     this.actions = [
       { value: 'bulkRead', label: '選択したメールを既読にする' },
       { value: 'bulkDelete', label: '選択したメールを削除する' },
@@ -85,6 +98,7 @@ export class EmailListComponent implements OnInit, OnDestroy {
     }
     this.stored = this.emailService.stored;
     this.hasNext = this.emailService.hasNext;
+    this.loaded = true;
   }
 
   protected toggleCheckbox(email: Email, $event: any): void {

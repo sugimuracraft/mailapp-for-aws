@@ -1,43 +1,91 @@
-<h2 matHeaderTitle>Emails</h2>
-<div>
-  <mat-form-field appearance="fill">
-    <mat-select [(ngModel)]="selectedAction" (selectionChange)="handleActionChanged($event)">
-      @for (action of actions; track action) {
-        <mat-option [value]="action.value">{{ action.label }}</mat-option>
-      }
-    </mat-select>
-  </mat-form-field>
-  <button mat-raised-button (click)="handleBulkAction($event)" [disabled]="!isChecked() || this.bulkRequesting">実行</button>
+<div class="page-layout">
+  <!-- ツールバー: アプリ名（左）+ サインアウト（右）（ADR-0008 3-a / 3-d） -->
+  <mat-toolbar color="primary" class="mail-toolbar">
+    <mat-icon class="mail-toolbar__icon" aria-hidden="true">mark_email_unread</mat-icon>
+    <span class="mail-toolbar__title">{{ appName }}</span>
+    <span class="mail-toolbar__spacer"></span>
+    <app-signout></app-signout>
+  </mat-toolbar>
+
+  <!-- アクションバー: 一括操作（アクション選択 + 実行）（ADR-0008 3-a） -->
+  <div class="action-bar">
+    <mat-form-field appearance="outline" class="action-bar__select">
+      <mat-label>アクション</mat-label>
+      <mat-select [(ngModel)]="selectedAction" (selectionChange)="handleActionChanged($event)">
+        @for (action of actions; track action) {
+          <mat-option [value]="action.value">{{ action.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <button
+      mat-raised-button
+      color="primary"
+      (click)="handleBulkAction($event)"
+      [disabled]="!isChecked() || this.bulkRequesting"
+    >
+      実行
+    </button>
+  </div>
+
+  <!-- メール一覧テーブル（card でラップ: 角丸・影）（ADR-0008 3-b） -->
+  <mat-card class="mail-table-card" appearance="outlined">
+    @if (loaded && emails.length === 0) {
+      <!-- 空状態（ADR-0008 3-c） -->
+      <div class="empty-state">
+        <mat-icon class="empty-state__icon" aria-hidden="true">mark_email_unread</mat-icon>
+        <p class="empty-state__message">メールはありません。</p>
+      </div>
+    } @else {
+      <table mat-table #checkboxTable [dataSource]="emails">
+        <ng-container matColumnDef="select">
+          <th mat-header-cell *matHeaderCellDef>
+            <mat-checkbox [checked]="areAllChecked()" (change)="toggleAllCheckboxes($event)"></mat-checkbox>
+          </th>
+          <td mat-cell *matCellDef="let email">
+            <mat-checkbox [checked]="email.checked" (change)="toggleCheckbox(email, $event)"></mat-checkbox>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="from">
+          <th mat-header-cell *matHeaderCellDef>送信者</th>
+          <td mat-cell *matCellDef="let email" [ngClass]="{ status: true, new: email.status === 'new' }">{{ email.from }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="subject">
+          <th mat-header-cell *matHeaderCellDef>件名</th>
+          <td
+            mat-cell
+            *matCellDef="let email"
+            class="cell-subject"
+            [ngClass]="{ status: true, new: email.status === 'new' }"
+            (click)="toDetail(email.messageId)"
+          >
+            @if (email.status === 'new') {
+              <mat-icon class="cell-subject__unread" aria-hidden="true">markunread</mat-icon>
+            }
+            {{ email.subject }}
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="receivedAt">
+          <th mat-header-cell *matHeaderCellDef>受信日時</th>
+          <td mat-cell *matCellDef="let email" [ngClass]="{ status: true, new: email.status === 'new' }">{{ email.receivedAt | date: 'yyyy.MM.dd hh:mm' }}</td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+        <tr
+          mat-row
+          *matRowDef="let row; columns: displayedColumns;"
+          [class.row-unread]="row.status === 'new'"
+        ></tr>
+      </table>
+    }
+  </mat-card>
+
+  @if (hasNext) {
+    <!-- ページ送り（ADR-0008 3-c） -->
+    <div class="load-more">
+      <button mat-stroked-button color="primary" (click)="listNext()">次のページを取得</button>
+    </div>
+  }
 </div>
-<table mat-table #checkboxTable [dataSource]="emails">
-  <ng-container matColumnDef="select">
-    <th mat-header-cell *matHeaderCellDef>
-      <mat-checkbox [checked]="areAllChecked()" (change)="toggleAllCheckboxes($event)" ></mat-checkbox>
-    </th>
-    <td mat-cell *matCellDef="let email">
-      <mat-checkbox [checked]="email.checked" (change)="toggleCheckbox(email, $event)" ></mat-checkbox>
-    </td>
-  </ng-container>
-
-  <ng-container matColumnDef="from">
-    <th mat-header-cell *matHeaderCellDef>送信者</th>
-    <td mat-cell *matCellDef="let email" [ngClass]="{ status: true, new: email.status === 'new' }">{{ email.from }}</td>
-  </ng-container>
-
-  <ng-container matColumnDef="subject">
-    <th mat-header-cell *matHeaderCellDef>件名</th>
-    <td mat-cell *matCellDef="let email" [ngClass]="{ status: true, new: email.status === 'new' }" (click)="toDetail(email.messageId)">{{ email.subject }}</td>
-  </ng-container>
-
-  <ng-container matColumnDef="receivedAt">
-    <th mat-header-cell *matHeaderCellDef>受信日時</th>
-    <td mat-cell *matCellDef="let email" [ngClass]="{ status: true, new: email.status === 'new' }">{{ email.receivedAt | date: 'YYYY.MM.dd hh:mm' }}</td>
-  </ng-container>
-
-  <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-  <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
-</table>
-@if (hasNext) {
-  <button mat-raised-button (click)="listNext()">次のページを取得</button>
-}
-<app-signout></app-signout>
