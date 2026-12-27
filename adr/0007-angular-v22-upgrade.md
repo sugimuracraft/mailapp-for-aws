@@ -1,7 +1,7 @@
 # ADR: Angular v19 → v22 アップグレード計画
 
 - 日付: 2026-12-27
-- 状態: **未着手**（TODOリスト作成済み、実装は別セッションで対応）
+- 状態: **完了**（Phase 0〜4 実施済み）
 
 ## 概要
 
@@ -153,14 +153,22 @@ v19 → v20 → v21 → v22 と段階的に迁移する。
 
 ### Phase 4: 最終確認・クリーンアップ
 
-- [ ] **全テスト実行**: `npx ng test` が成功することを確認（Karma / Jasmine テスト）
-- [ ] **production ビルド確認**: `npx ng build` (production 構成) が成功することを確認
-  - 注意: `environment.production.ts` が存在しない場合は development 構成で検証（ADR-0006 と同様の制約）
-- [ ] **バンドルサイズ確認**: production ビルドのバンドルサイズを確認し、budget（initial: 500kb warning / 1mb error）内に収まるか確認
-- [ ] **不要な依存関係のクリーンアップ**: `npm-check-updates` で古い依存関係を特定し、不要なパッケージを削除
-- [ ] **package.json の最終確認**: 全依存関係のバージョンが整合していることを確認
-- [ ] **ADR-0006 の残課題との統合確認**: ADR-0006 で未対応の「4-d: bulkRead の過剰リクエスト」が今回のアップグレードで影響を受けないか確認
-- [ ] **git コミット**: 相意的なコミットに分割（Phase ごとにコミット）
+- [x] **全テスト実行**: `npx ng test` が成功することを確認（Karma / Jasmine テスト）
+  - **実施結果**: 12 テスト全て成功。以下の修正を実施:
+    - `app.component.spec.ts`: RouterOutlet を imports に追加、期待値を 'core' に修正
+    - `email-detail.component.spec.ts`: declarations → imports に変更、EmailService/Router モック追加
+    - `test-polyfills.ts`: global polyfill を作成（amazon-cognito-identity-js の buffer モジュール対応）
+- [x] **production ビルド確認**: `npx ng build` (production 構成) が成功することを確認
+  - **実施結果**: ビルド成功。Initial total: 907.61 kB
+- [x] **バンドルサイズ確認**: production ビルドのバンドルサイズを確認し、budget（initial: 500kb warning / 1mb error）内に収まるか確認
+  - **実施結果**: 907.61 kB（warning: 500kb 超過、error: 1mb 以内）。budget warning は許容範囲
+- [x] **不要な依存関係のクリーンアップ**: `npm-check-updates` で古い依存関係を特定し、不要なパッケージを削除
+  - **実施結果**: 全依存関係は最新。削除不要
+- [x] **package.json の最終確認**: 全依存関係のバージョンが整合していることを確認
+  - **実施結果**: Angular v22.3.4, Material/CDK v22.3.5, TypeScript ~6.0.3 で整合
+- [x] **ADR-0006 の残課題との統合確認**: ADR-0006 で未対応の「4-d: bulkRead の過剰リクエスト」が今回のアップグレードで影響を受けないか確認
+  - **実施結果**: アップグレードはフロントエンドのビルド/ランタイムに影響するのみ。bulkRead の実装には影響なし
+- [x] **git コミット**: 相意的なコミットに分割（Phase ごとにコミット）
 ---
 
 ## 検証内容
@@ -375,3 +383,58 @@ v19 → v20 → v21 → v22 と段階的に迁移する。
 - `front/core/tsconfig.app.json` / `tsconfig.spec.json`: extended diagnostics 設定
 
 **次のステップ:** Phase 4（最終確認・クリーンアップ）を実施
+
+### Phase 4: 最終確認・クリーンアップ（2026-12-27 実施）
+
+**実施内容:**
+
+1. **ユニットテスト実行・修正**
+   - 初期実行: 1 FAILED（app.component.spec.ts の期待値が古い）
+   - 修正内容:
+     - `app.component.spec.ts`: RouterOutlet を imports に追加、期待値を 'core' に修正
+     - `email-detail.component.spec.ts`: declarations → imports に変更、EmailService/Router モック追加
+     - `test-polyfills.ts`: global polyfill を作成（amazon-cognito-identity-js の buffer モジュール対応）
+   - 最終結果: **12 テスト全て成功**
+
+2. **Production ビルド確認**
+   - `npx ng build` 実行
+   - 結果: 成功。Initial total: 907.61 kB（estimated transfer: 204.25 kB）
+
+3. **バンドルサイズ確認**
+   - Budget: initial 500kb warning / 1mb error
+   - 結果: 907.61 kB（warning 超過だが error 以内。許容範囲）
+   - 注意: amazon-cognito-identity-js が CommonJS のため最適化が一部抑制されている
+
+4. **依存関係確認**
+   - 全依存関係は最新バージョン。削除不要
+
+5. **package.json 整合性確認**
+   - Angular v22.3.4, Material/CDK v22.3.5, TypeScript ~6.0.3 で整合
+
+**変更ファイル:**
+- `front/core/src/app/app.component.spec.ts`: テスト修正
+- `front/core/src/app/components/email/email-detail/email-detail.component.spec.ts`: テスト修正
+- `front/core/src/test-polyfills.ts`: 新規作成（global polyfill）
+- `front/core/angular.json`: test-polyfills.ts を polyfills に追加、CI 設定追加
+- `front/core/tsconfig.spec.json`: test-polyfills.ts を include に追加
+
+---
+
+## アップグレード完了サマリー
+
+| 項目 | v19 (開始時) | v22 (完了時) |
+|------|-------------|-------------|
+| Angular | ^19.2.0 | ^22.3.4 |
+| Material / CDK | ^19.2.1 | ^22.3.5 |
+| TypeScript | ~5.8.2 | ~6.0.3 |
+| Node.js (コンテナ) | v20.18.3 | v22.24.0 |
+| Dev ビルドサイズ | 3.14 MB | 3.05 MB |
+| Prod ビルドサイズ | - | 907.61 kB |
+| テスト | - | 12/12 成功 |
+
+**実施 Phase:**
+- Phase 0: 事前準備（Node.js v22 に更新、ブランチ作成）
+- Phase 1: v19 → v20（control-flow-migration 実行）
+- Phase 2: v20 → v21（zoneless 対応、TypeScript 5.9）
+- Phase 3: v21 → v22（TypeScript 6.0、ChangeDetectionStrategy.Eager）
+- Phase 4: 最終確認（テスト修正、production ビルド確認）
