@@ -14,7 +14,9 @@
         <input matInput type="password" formControlName="password" />
       </mat-form-field>
 
-      <p *ngIf="errorMessage">{{ errorMessage }}</p>
+      @if (errorMessage) {
+        <p>{{ errorMessage }}</p>
+      }
 
       <button mat-raised-button color="primary" type="submit">サインイン</button>
       <a (click)="toForgotPassword()">パスワードを忘れた方</a>

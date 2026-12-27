@@ -2,7 +2,9 @@
 <div>
   <mat-form-field appearance="fill">
     <mat-select [(ngModel)]="selectedAction" (selectionChange)="handleActionChanged($event)">
-      <mat-option *ngFor="let action of actions" [value]="action.value">{{ action.label }}</mat-option>
+      @for (action of actions; track action) {
+        <mat-option [value]="action.value">{{ action.label }}</mat-option>
+      }
     </mat-select>
   </mat-form-field>
   <button mat-raised-button (click)="handleBulkAction($event)" [disabled]="!isChecked() || this.bulkRequesting">実行</button>
@@ -35,5 +37,7 @@
   <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
   <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
 </table>
-<button mat-raised-button *ngIf="hasNext" (click)="listNext()">次のページを取得</button>
+@if (hasNext) {
+  <button mat-raised-button (click)="listNext()">次のページを取得</button>
+}
 <app-signout></app-signout>

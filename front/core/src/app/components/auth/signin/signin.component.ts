@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -16,14 +16,13 @@ import { AuthService, NewPasswordRequiredArgs } from '../../../services/auth/aut
   selector: 'app-signin',
   standalone: true,
   imports: [
-    CommonModule,
     ReactiveFormsModule,
     MatButtonModule,
     MatCardModule,
     MatFormFieldModule,
     MatInputModule,
     MatSnackBarModule
-  ],
+],
   templateUrl: './signin.component.html',
   styleUrls: ['./signin.component.scss'],
 })
