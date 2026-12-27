@@ -1,8 +1,10 @@
-import { CommonModule, Location } from '@angular/common';
-import { Component, Input } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { Component, Input, OnDestroy } from '@angular/core';
+import { Router } from '@angular/router';
 import PostalMime from 'postal-mime';
 
 import { Email, EmailService } from '../../../services/email/email.service';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-email-detail',
@@ -10,13 +12,15 @@ import { Email, EmailService } from '../../../services/email/email.service';
   templateUrl: './email-detail.component.html',
   styleUrl: './email-detail.component.scss',
 })
-export class EmailDetailComponent {
+export class EmailDetailComponent implements OnDestroy {
   protected email: Email | null;
   protected parsedBody: any;
 
+  private subscriptions = new Subscription();
+
   constructor(
     private emailService: EmailService,
-    private location: Location,
+    private router: Router,
   ) {
     this.email = null;
     this.parsedBody = null;
@@ -24,7 +28,16 @@ export class EmailDetailComponent {
 
   @Input()
   set id(messageId: string) {
-    this.emailService.retrieve$(messageId).subscribe(this.handleRetrieveEmail.bind(this));
+    // 前メールの購読を解除してから新しい retrieve を開始する。
+    this.subscriptions.unsubscribe();
+    this.subscriptions = new Subscription();
+    this.subscriptions.add(
+      this.emailService.retrieve$(messageId).subscribe(this.handleRetrieveEmail.bind(this)),
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
   }
 
   handleRetrieveEmail = async (email: Email) => {
@@ -35,12 +48,20 @@ export class EmailDetailComponent {
     }
   };
 
+  backToList(): void {
+    this.router.navigate(['/emails']);
+  }
+
   delete(): void {
     if (!this.email) {
       return;
     }
-    this.emailService.delete$(this.email.messageId).subscribe(() => {
-      this.location.back();
-    });
+    // delete$ 内で EmailService.items から削除済み（onChanged$ 発火）。
+    // 一覧に戻った際に削除済みメールが復活表示されない。
+    this.subscriptions.add(
+      this.emailService.delete$(this.email.messageId).subscribe(() => {
+        this.backToList();
+      }),
+    );
   }
 }

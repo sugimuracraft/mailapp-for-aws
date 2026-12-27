@@ -1,6 +1,7 @@
-import { Component } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 
 import { AuthService } from '../../../services/auth/auth.service';
 
@@ -10,8 +11,10 @@ import { AuthService } from '../../../services/auth/auth.service';
   templateUrl: './signout.component.html',
   styleUrl: './signout.component.scss',
 })
-export class SignoutComponent {
+export class SignoutComponent implements OnDestroy {
   form: FormGroup;
+
+  private subscriptions = new Subscription();
 
   constructor(
     private authService: AuthService,
@@ -20,7 +23,11 @@ export class SignoutComponent {
   ) {
     this.form = this.formBuilder.group({});
 
-    this.authService.onSignOut$.subscribe(this.handleSignout.bind(this));
+    this.subscriptions.add(this.authService.onSignOut$.subscribe(this.handleSignout.bind(this)));
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
   }
 
   onSubmit(): void {

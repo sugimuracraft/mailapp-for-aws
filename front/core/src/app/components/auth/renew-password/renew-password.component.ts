@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { CognitoUserSession } from 'amazon-cognito-identity-js';
+import { Subscription } from 'rxjs';
 
 import { AuthService } from '../../../services/auth/auth.service';
 
@@ -12,9 +13,11 @@ import { AuthService } from '../../../services/auth/auth.service';
   templateUrl: './renew-password.component.html',
   styleUrl: './renew-password.component.scss',
 })
-export class RenewPasswordComponent {
+export class RenewPasswordComponent implements OnDestroy {
   errorMessage: string;
   form: FormGroup;
+
+  private subscriptions = new Subscription();
 
   constructor(
     private authService: AuthService,
@@ -27,8 +30,12 @@ export class RenewPasswordComponent {
       passwordConfirm: '',
     });
 
-    authService.onError$.subscribe(this.handleError.bind(this));
-    authService.onSignIn$.subscribe(this.handleSignIn.bind(this));
+    this.subscriptions.add(authService.onError$.subscribe(this.handleError.bind(this)));
+    this.subscriptions.add(authService.onSignIn$.subscribe(this.handleSignIn.bind(this)));
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
   }
 
   onSubmit() {
@@ -41,7 +48,6 @@ export class RenewPasswordComponent {
   }
 
   handleSignIn(session: CognitoUserSession) {
-    console.log(session);
     this.router.navigate(['/emails']);
   }
 
