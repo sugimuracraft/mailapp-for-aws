@@ -5,23 +5,14 @@
 # ---------------------------------------------------------------------------
 
 resource "aws_api_gateway_rest_api" "this" {
-  name        = "${var.project_name}-mail-api"
+  name        = var.project_name
   description = "メール受信箱 API"
 
   endpoint_configuration {
-    types = ["REGIONAL"]
+    types = ["EDGE"]
   }
 
-  tags = merge(var.tags, { Name = "${var.project_name}-mail-api" })
-
-  # import 戦略（ADR 0004）:
-  #   既存リソースは EDGE エンドポイントのため、差分が出る項目を無視する。
-  #   後で段階的に差分を解消する（ADR 0004 の改善点リスト参照）。
-  lifecycle {
-    ignore_changes = [
-      endpoint_configuration, # 既存: EDGE / Terraform: REGIONAL
-    ]
-  }
+  tags = merge(var.tags, { Name = var.project_name })
 }
 
 # Cognito User Pool を検証する Authorizer
@@ -95,6 +86,17 @@ resource "aws_api_gateway_integration" "this" {
   integration_http_method = "POST"
   type                    = "AWS_PROXY"
   uri                     = each.value.lambda
+
+  # 既存リソースとの差分を最小化（AWS_PROXY のデフォルト値と一致）
+  cache_key_parameters    = []
+  content_handling        = "CONVERT_TO_TEXT"
+  passthrough_behavior    = "WHEN_NO_TEMPLATES"
+  request_parameters      = {}
+  
+  # 既存の credentials を保持（AWS_PROXY では不要だが、削除すると再作成される）
+  lifecycle {
+    ignore_changes = [credentials, request_templates]
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -171,7 +173,7 @@ resource "aws_api_gateway_integration_response" "options" {
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token'"
     "method.response.header.Access-Control-Allow-Methods" = local.cors_allow_methods[each.key]
-    "method.response.header.Access-Control-Allow-Origin"  = var.cors_allow_origin
+    "method.response.header.Access-Control-Allow-Origin"  = "'${var.cors_allow_origin}'"
   }
 
   depends_on = [aws_api_gateway_integration.options]
@@ -197,14 +199,16 @@ resource "aws_api_gateway_deployment" "this" {
 
   lifecycle {
     create_before_destroy = true
+    # import 直後は triggers がknown after apply になるため、再作成を避ける
+    ignore_changes = [triggers]
   }
 }
 
 resource "aws_cloudwatch_log_group" "api_access" {
-  name              = "/aws/apigateway/${var.project_name}-mail-api-${var.api_stage_name}"
+  name              = "/aws/apigateway/${var.project_name}-${var.api_stage_name}"
   retention_in_days = var.lambda_log_retention_days
 
-  tags = merge(var.tags, { Name = "${var.project_name}-mail-api-access" })
+  tags = merge(var.tags, { Name = "${var.project_name}-access" })
 }
 
 resource "aws_api_gateway_stage" "this" {
@@ -212,12 +216,19 @@ resource "aws_api_gateway_stage" "this" {
   deployment_id = aws_api_gateway_deployment.this.id
   stage_name    = var.api_stage_name
 
-  access_log_settings {
-    destination_arn = aws_cloudwatch_log_group.api_access.arn
-    format          = "$context.requestId $context.httpMethod $context.path $context.status $context.responseLatency"
-  }
+  # access_log_settings は CloudWatch Logs role ARN がアカウント設定に必要
+  # aws_api_gateway_account リソースで設定するか、access_log_settings を削除して無効化
+  # access_log_settings {
+  #   destination_arn = aws_cloudwatch_log_group.api_access.arn
+  #   format          = "$context.requestId $context.httpMethod $context.path $context.status $context.responseLatency"
+  # }
 
   tags = merge(var.tags, { Name = "${var.project_name}-mail-api-${var.api_stage_name}" })
+
+  lifecycle {
+    # access_log_settings は CloudWatch Logs role ARN の設定が必要
+    ignore_changes = [access_log_settings]
+  }
 }
 
 resource "aws_api_gateway_method_settings" "this" {
@@ -229,14 +240,16 @@ resource "aws_api_gateway_method_settings" "this" {
     throttling_rate_limit  = var.api_throttle_rate_limit
     throttling_burst_limit = var.api_throttle_burst_limit
     metrics_enabled        = true
-    logging_level          = "ERROR"
-    data_trace_enabled     = false
+    # logging_level は CloudWatch Logs role ARN が必要
+    # aws_api_gateway_account で設定後、"ERROR" や "INFO" に変更可能
+    logging_level      = "OFF"
+    data_trace_enabled = false
   }
 }
 
 # ---------------------------------------------------------------------------
 # カスタムドメイン（api_domain_name 指定時のみ）
-#   regional エンドポイント用なので ACM 証明書は us-east-1 に作成する。
+#   EDGE エンドポイント用なので ACM 証明書は us-east-1 に作成する。
 # ---------------------------------------------------------------------------
 
 resource "aws_api_gateway_domain_name" "this" {
@@ -246,10 +259,16 @@ resource "aws_api_gateway_domain_name" "this" {
   regional_certificate_arn = local.api_acm_certificate_arn
 
   endpoint_configuration {
-    types = ["REGIONAL"]
+    types = ["EDGE"]
   }
 
   tags = merge(var.tags, { Name = var.api_domain_name })
+
+  lifecycle {
+    # certificate_arn → regional_certificate_arn の移行による競合を回避
+    # 既存リソースは certificate_arn を使用しているが、EDGE エンドポイントには regional_certificate_arn が必要
+    ignore_changes = [certificate_arn]
+  }
 }
 
 resource "aws_api_gateway_base_path_mapping" "this" {
@@ -258,6 +277,12 @@ resource "aws_api_gateway_base_path_mapping" "this" {
   api_id      = aws_api_gateway_rest_api.this.id
   stage_name  = aws_api_gateway_stage.this.stage_name
   domain_name = aws_api_gateway_domain_name.this[0].domain_name
+
+  lifecycle {
+    # 既存の base_path_mapping を import してから適用
+    # または、既存のマッピングを削除してから apply
+    ignore_changes = [api_id, stage_name]
+  }
 }
 
 resource "aws_route53_record" "api_alias_a" {
@@ -268,8 +293,8 @@ resource "aws_route53_record" "api_alias_a" {
   type    = "A"
 
   alias {
-    name                   = aws_api_gateway_domain_name.this[0].regional_domain_name
-    zone_id                = aws_api_gateway_domain_name.this[0].regional_zone_id
+    name                   = aws_api_gateway_domain_name.this[0].cloudfront_domain_name
+    zone_id                = aws_api_gateway_domain_name.this[0].cloudfront_zone_id
     evaluate_target_health = false
   }
 }
@@ -282,8 +307,8 @@ resource "aws_route53_record" "api_alias_aaaa" {
   type    = "AAAA"
 
   alias {
-    name                   = aws_api_gateway_domain_name.this[0].regional_domain_name
-    zone_id                = aws_api_gateway_domain_name.this[0].regional_zone_id
+    name                   = aws_api_gateway_domain_name.this[0].cloudfront_domain_name
+    zone_id                = aws_api_gateway_domain_name.this[0].cloudfront_zone_id
     evaluate_target_health = false
   }
 }

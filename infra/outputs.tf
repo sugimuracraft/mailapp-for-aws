@@ -117,3 +117,11 @@ output "lambda_function_names" {
     delete_email            = module.api_delete_email.function_name
   }
 }
+
+output "iam_role_names" {
+  description = "Lambda 実行ロール名"
+  value = {
+    ses_lambda = aws_iam_role.ses_lambda.name
+    api_lambda = aws_iam_role.api_lambda.name
+  }
+}

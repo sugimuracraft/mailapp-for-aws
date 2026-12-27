@@ -87,6 +87,51 @@ variable "web_acm_certificate_arn" {
   default     = null
 }
 
+variable "ses_lambda_role_name" {
+  description = <<-EOT
+    SES 受信処理 Lambda の実行ロール名。既存リソースは LambdaHandleReceiveSESMail。
+    未指定時は <project_name>-lambda-ses が使われる。
+  EOT
+  type        = string
+  default     = null
+}
+
+variable "api_lambda_role_name" {
+  description = <<-EOT
+    API Lambda の実行ロール名。既存リソースは LambdaHandleServiceAsAPIBackend。
+    未指定時は <project_name>-lambda-api が使われる。
+  EOT
+  type        = string
+  default     = null
+}
+
+variable "cognito_user_pool_name" {
+  description = <<-EOT
+    Cognito User Pool 名。既存リソースは "users"。
+    未指定時は <project_name>-mail-users が使われる。
+  EOT
+  type        = string
+  default     = null
+}
+
+variable "cognito_client_name" {
+  description = <<-EOT
+    Cognito アプリクライアント名。既存リソースは "mailapp"。
+    未指定時は <project_name>-web が使われる。
+  EOT
+  type        = string
+  default     = null
+}
+
+variable "cloudfront_oac_id" {
+  description = <<-EOT
+    CloudFront の Origin Access Control (OAC) ID。既存の OAC を指定する場合に使用
+    （例: E1L9M7YG4R8KAT）。未指定時は Terraform で新規 OAC を作成する。
+  EOT
+  type        = string
+  default     = null
+}
+
 variable "web_bucket_name" {
   description = <<-EOT
     フロントエンド配信用 S3 バケット名。グローバル一意識別子のため、
@@ -211,11 +256,12 @@ variable "cors_allow_origin" {
   type        = string
 }
 
-variable "web_distribution_log_prefix" {
-  description = "CloudFront アクセスログのオブジェクトキー接頭辞"
-  type        = string
-  default     = "cloudfront/"
-}
+# CloudFront Logging 無効のため未使用（将来有効化する場合は再有効化すること）
+# variable "web_distribution_log_prefix" {
+#   description = "CloudFront アクセスログのオブジェクトキー接頭辞"
+#   type        = string
+#   default     = "cloudfront/"
+# }
 
 variable "tags" {
   description = "全リソースに付与する追加タグ"

@@ -127,44 +127,46 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "web" {
 }
 
 # ---------------------------------------------------------------------------
-# CloudFront のアクセスログ用 S3 バケット
+# CloudFront のアクセスログ用 S3 バケット（現在未使用: Logging 無効）
+#   将来的に Logging を有効化する場合は、cloudfront.tf の logging_config と
+#   バケットポリシーを再有効化すること。
 # ---------------------------------------------------------------------------
 
-resource "aws_s3_bucket" "logs" {
-  bucket        = "${var.project_name}-logs-${data.aws_caller_identity.current.account_id}"
-  force_destroy = true
-
-  tags = merge(var.tags, { Name = "MailLogs" })
-}
-
-resource "aws_s3_bucket_ownership_controls" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
-  rule {
-    object_ownership = "BucketOwnerPreferred"
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
-  rule {
-    id     = "expire-logs"
-    status = "Enabled"
-
-    filter {}
-
-    expiration {
-      days = 90
-    }
-  }
-}
+# resource "aws_s3_bucket" "logs" {
+#   bucket        = "${var.project_name}-logs-${data.aws_caller_identity.current.account_id}"
+#   force_destroy = true
+#
+#   tags = merge(var.tags, { Name = "MailLogs" })
+# }
+#
+# resource "aws_s3_bucket_ownership_controls" "logs" {
+#   bucket = aws_s3_bucket.logs.id
+#
+#   rule {
+#     object_ownership = "BucketOwnerPreferred"
+#   }
+# }
+#
+# resource "aws_s3_bucket_public_access_block" "logs" {
+#   bucket = aws_s3_bucket.logs.id
+#
+#   block_public_acls       = true
+#   block_public_policy     = true
+#   ignore_public_acls      = true
+#   restrict_public_buckets = true
+# }
+#
+# resource "aws_s3_bucket_lifecycle_configuration" "logs" {
+#   bucket = aws_s3_bucket.logs.id
+#
+#   rule {
+#     id     = "expire-logs"
+#     status = "Enabled"
+#
+#     filter {}
+#
+#     expiration {
+#       days = 90
+#     }
+#   }
+# }

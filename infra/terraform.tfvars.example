@@ -7,7 +7,20 @@
 # ---------------------------------------------------------------------------
 
 # プロジェクト名（既存リソースの命名に合わせる）
+#   IAM ロール / API Gateway 名 / Lambda 関数名が ${project_name} で生成される。
 project_name = "MailApp"
+
+# IAM ロール名（既存リソースに合わせる）
+ses_lambda_role_name = "LambdaHandleReceiveSESMail"
+api_lambda_role_name = "LambdaHandleServiceAsAPIBackend"
+
+# Cognito の名前（既存リソースに合わせる）
+cognito_user_pool_name = "users"
+cognito_client_name    = "mailapp"
+
+# CloudFront OAC（既存の ID を使用。未指定なら Terraform で新規作成）
+#   aws cloudfront list-origin-access-controls --query 'OriginAccessControlList.Items[?Name==`...`].Id'
+# cloudfront_oac_id = "E1L9M7YG4R8KAT"
 
 # メールドメイン
 mail_domain_name = "example.com"

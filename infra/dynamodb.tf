@@ -8,8 +8,11 @@
 resource "aws_dynamodb_table" "mail" {
   name         = local.dynamodb_table_name
   billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "user"
-  range_key    = "receivedAt"
+
+  # NOTE: hash_key / range_key は provider v6 で非推奨警告が出るが、
+  #   key_schema ブロックは GSI 内でのみ使用可能。テーブルレベルでは继续使用。
+  hash_key = "user"
+  range_key = "receivedAt"
 
   attribute {
     name = "user"
@@ -41,8 +44,11 @@ resource "aws_dynamodb_table" "mail" {
 
   # GSI: messageId-index — retrieve / delete Lambda から参照される
   global_secondary_index {
-    name            = "messageId-index"
-    hash_key        = "messageId"
+    name = "messageId-index"
+    key_schema {
+      attribute_name = "messageId"
+      key_type       = "HASH"
+    }
     projection_type = "ALL"
   }
 

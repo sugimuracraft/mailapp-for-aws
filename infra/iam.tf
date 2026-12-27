@@ -1,5 +1,6 @@
 # ---------------------------------------------------------------------------
-# Lambda 用 IAM ロール
+# Lambda 用 IAM ロール（SES 受信処理用 / API 用で分離）
+#   既存リソースのロール名に合わせる（tfvars: ses_lambda_role_name / api_lambda_role_name）。
 # ---------------------------------------------------------------------------
 
 data "aws_iam_policy_document" "lambda_assume_role" {
@@ -15,20 +16,40 @@ data "aws_iam_policy_document" "lambda_assume_role" {
   }
 }
 
-resource "aws_iam_role" "lambda" {
-  name               = "${var.project_name}-lambda"
+# SES 受信処理用ロール（既存: LambdaHandleReceiveSESMail）
+resource "aws_iam_role" "ses_lambda" {
+  name               = coalesce(var.ses_lambda_role_name, "${var.project_name}-lambda-ses")
+  path               = "/service-role/"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume_role.json
 
-  tags = merge(var.tags, { Name = "${var.project_name}-lambda" })
+  tags = merge(var.tags, { Name = coalesce(var.ses_lambda_role_name, "${var.project_name}-lambda-ses") })
+
+  lifecycle {
+    # SNS サービスプリンシパルを既存の assume_role_policy に残す
+    ignore_changes = [assume_role_policy]
+  }
 }
 
-resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
-  role       = aws_iam_role.lambda.name
+resource "aws_iam_role_policy_attachment" "ses_lambda_basic_execution" {
+  role       = aws_iam_role.ses_lambda.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# API Lambda 用ロール（既存: LambdaHandleServiceAsAPIBackend）
+resource "aws_iam_role" "api_lambda" {
+  name               = coalesce(var.api_lambda_role_name, "${var.project_name}-lambda-api")
+  assume_role_policy = data.aws_iam_policy_document.lambda_assume_role.json
+
+  tags = merge(var.tags, { Name = coalesce(var.api_lambda_role_name, "${var.project_name}-lambda-api") })
+}
+
+resource "aws_iam_role_policy_attachment" "api_lambda_basic_execution" {
+  role       = aws_iam_role.api_lambda.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
 # ---------------------------------------------------------------------------
-# handleReceiveSESMail 用 IAM ロール（SNS トリガー + S3 + DynamoDB）
+# handleReceiveSESMail 用 IAM ポリシー（S3 + DynamoDB）
 # ---------------------------------------------------------------------------
 
 data "aws_iam_policy_document" "handle_receive_ses_mail" {
@@ -56,12 +77,12 @@ data "aws_iam_policy_document" "handle_receive_ses_mail" {
 
 resource "aws_iam_role_policy" "handle_receive_ses_mail" {
   name   = "${var.project_name}-handle-receive-ses-mail"
-  role   = aws_iam_role.lambda.id
+  role   = aws_iam_role.ses_lambda.id
   policy = data.aws_iam_policy_document.handle_receive_ses_mail.json
 }
 
 # ---------------------------------------------------------------------------
-# API Lambda 用 IAM ロール（DynamoDB + S3）
+# API Lambda 用 IAM ポリシー（DynamoDB + S3）
 # ---------------------------------------------------------------------------
 
 data "aws_iam_policy_document" "api_lambda" {
@@ -85,7 +106,7 @@ data "aws_iam_policy_document" "api_lambda" {
 
 resource "aws_iam_role_policy" "api_lambda" {
   name   = "${var.project_name}-api-lambda"
-  role   = aws_iam_role.lambda.id
+  role   = aws_iam_role.api_lambda.id
   policy = data.aws_iam_policy_document.api_lambda.json
 }
 

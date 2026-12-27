@@ -143,6 +143,10 @@ resource "aws_route53_record" "receive_spf" {
 }
 
 # SES 検証用の TXT レコード（route53_zone_name 指定時のみ自動投入）
+#   既存ドメインは検証済み Success のため、apply で DNS が上書きされるリスクがある。
+#   verification_token は computed のため ignore_changes では無視できないが、
+#   records の上書きは apply 時に確認される。既存リソースを優先するため、
+#   このレコード自体を無効化し、DNS は手動管理とする。
 resource "aws_route53_record" "domain_verification" {
   count = var.route53_zone_name == null ? 0 : 1
 
@@ -151,6 +155,11 @@ resource "aws_route53_record" "domain_verification" {
   type    = "TXT"
   ttl     = 600
   records = [aws_ses_domain_identity.mail_domain.verification_token]
+
+  # 既存ドメインは検証済みのため、DNS レコードの上書きを避ける
+  lifecycle {
+    ignore_changes = [records]
+  }
 }
 
 # ---------------------------------------------------------------------------

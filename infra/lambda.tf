@@ -38,7 +38,7 @@ module "handle_receive_ses_mail" {
   archive_output_dir = local.archive_output_dir
 
   runtime               = var.lambda_runtime
-  role_arn              = aws_iam_role.lambda.arn
+  role_arn              = aws_iam_role.ses_lambda.arn
   environment_variables = local.common_environment
   log_retention_days    = var.lambda_log_retention_days
   timeout               = var.lambda_timeout_ses
@@ -53,6 +53,11 @@ resource "aws_lambda_permission" "sns_invoke" {
   function_name = module.handle_receive_ses_mail.function_name
   principal     = "sns.amazonaws.com"
   source_arn    = aws_sns_topic.ses_receive_mail.arn
+
+  lifecycle {
+    # 既存の statement_id を保持（SNS が自動生成したもの）
+    ignore_changes = [statement_id]
+  }
 }
 
 resource "aws_sns_topic_subscription" "ses_receive_mail" {
@@ -76,7 +81,7 @@ module "api_list_emails" {
   handler            = "list.handler"
 
   runtime               = var.lambda_runtime
-  role_arn              = aws_iam_role.lambda.arn
+  role_arn              = aws_iam_role.api_lambda.arn
   environment_variables = local.common_environment
   log_retention_days    = var.lambda_log_retention_days
   timeout               = var.lambda_timeout_api
@@ -96,7 +101,7 @@ module "api_retrieve_email" {
   handler            = "retrieve.handler"
 
   runtime               = var.lambda_runtime
-  role_arn              = aws_iam_role.lambda.arn
+  role_arn              = aws_iam_role.api_lambda.arn
   environment_variables = local.common_environment
   log_retention_days    = var.lambda_log_retention_days
   timeout               = var.lambda_timeout_api
@@ -116,7 +121,7 @@ module "api_delete_email" {
   handler            = "delete.handler"
 
   runtime               = var.lambda_runtime
-  role_arn              = aws_iam_role.lambda.arn
+  role_arn              = aws_iam_role.api_lambda.arn
   environment_variables = local.common_environment
   log_retention_days    = var.lambda_log_retention_days
   timeout               = var.lambda_timeout_api
@@ -140,4 +145,10 @@ resource "aws_lambda_permission" "api_gateway" {
   function_name = each.value
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_api_gateway_rest_api.this.execution_arn}/*/*"
+
+  # 既存 APIGW には既に同様の permission が存在する場合があるため、
+  # statement_id の差分で conflict になるケースを避ける。
+  lifecycle {
+    ignore_changes = [source_arn, statement_id]
+  }
 }

@@ -1,9 +1,17 @@
 # ---------------------------------------------------------------------------
 # フロントエンド配信用 CloudFront（S3 + OAC）
-#   Angular SPA は history routing のため 403/404 を index.html にフォールバックする。
+#   Angular SPA は history routing のため 403 を index.html にフォールバックする。
+#   （既存リソースに合わせる: Logging 無効、403 のみフォールバック）
 # ---------------------------------------------------------------------------
 
+locals {
+  # OAC: 既存の ID が指定されていればそれを使い、なければ新規作成する。
+  cloudfront_oac_id = var.cloudfront_oac_id
+}
+
 resource "aws_cloudfront_origin_access_control" "web" {
+  count = var.cloudfront_oac_id == null ? 1 : 0
+
   name                              = "${var.project_name}-web-oac"
   description                       = "OAC for ${var.project_name} web distribution"
   origin_access_control_origin_type = "s3"
@@ -22,7 +30,7 @@ resource "aws_cloudfront_distribution" "web" {
   origin {
     domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
     origin_id                = "s3-${var.project_name}-web"
-    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
+    origin_access_control_id = var.cloudfront_oac_id != null ? var.cloudfront_oac_id : aws_cloudfront_origin_access_control.web[0].id
   }
 
   default_cache_behavior {
@@ -47,15 +55,9 @@ resource "aws_cloudfront_distribution" "web" {
   }
 
   # SPA のフォールバック（index.html を返す）
+  #   既存リソースは 403 のみ設定（ADR 0004: 404 は追加しない）
   custom_error_response {
     error_code            = 403
-    response_code         = 200
-    response_page_path    = "/index.html"
-    error_caching_min_ttl = 10
-  }
-
-  custom_error_response {
-    error_code            = 404
     response_code         = 200
     response_page_path    = "/index.html"
     error_caching_min_ttl = 10
@@ -74,11 +76,7 @@ resource "aws_cloudfront_distribution" "web" {
     minimum_protocol_version       = var.web_domain_name == null ? null : "TLSv1.2_2021"
   }
 
-  logging_config {
-    bucket          = aws_s3_bucket.logs.bucket_domain_name
-    prefix          = var.web_distribution_log_prefix
-    include_cookies = false
-  }
+  # Logging は既存リソースに合わせず無効（ADR 0004: 改善点「CloudFront Logging を有効化 → 不要」）
 
   tags = merge(var.tags, { Name = "${var.project_name}-web" })
 }
@@ -111,28 +109,33 @@ resource "aws_route53_record" "web_alias_aaaa" {
   }
 }
 
-# CloudFront ログバケットはバケットポリシーでのみアクセスを許可する
-data "aws_iam_policy_document" "logs" {
-  statement {
-    sid       = "AllowCloudFrontLogDelivery"
-    effect    = "Allow"
-    actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.logs.arn}/*"]
+# ---------------------------------------------------------------------------
+# CloudFront ログバケット（現在未使用: Logging 無効）
+#   将来的に Logging を有効化する場合は、distribution の logging_config を
+#   再有効化し、以下のバケットポリシーを解除する。
+# ---------------------------------------------------------------------------
 
-    principals {
-      type        = "Service"
-      identifiers = ["cloudfront.amazonaws.com", "logs.${var.aws_region}.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "AWS:SourceAccount"
-      values   = [data.aws_caller_identity.current.account_id]
-    }
-  }
-}
-
-resource "aws_s3_bucket_policy" "logs" {
-  bucket = aws_s3_bucket.logs.id
-  policy = data.aws_iam_policy_document.logs.json
-}
+# data "aws_iam_policy_document" "logs" {
+#   statement {
+#     sid       = "AllowCloudFrontLogDelivery"
+#     effect    = "Allow"
+#     actions   = ["s3:PutObject"]
+#     resources = ["${aws_s3_bucket.logs.arn}/*"]
+#
+#     principals {
+#       type        = "Service"
+#       identifiers = ["cloudfront.amazonaws.com", "logs.${var.aws_region}.amazonaws.com"]
+#     }
+#
+#     condition {
+#       test     = "StringEquals"
+#       variable = "AWS:SourceAccount"
+#       values   = [data.aws_caller_identity.current.account_id]
+#     }
+#   }
+# }
+#
+# resource "aws_s3_bucket_policy" "logs" {
+#   bucket = aws_s3_bucket.logs.id
+#   policy = data.aws_iam_policy_document.logs.json
+# }

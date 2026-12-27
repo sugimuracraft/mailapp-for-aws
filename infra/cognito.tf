@@ -5,12 +5,10 @@
 # ---------------------------------------------------------------------------
 
 resource "aws_cognito_user_pool" "this" {
-  name = "${var.project_name}-mail-users"
+  name = coalesce(var.cognito_user_pool_name, "${var.project_name}-mail-users")
 
   # ユーザー名 = メールアドレスそのもの（ARCHITECTURE.md のセキュリティモデル）。
   # email を alias として扱い、メールアドレスでサインインできるようにする。
-  #   ※ 既存リソースは username_attributes = ["email"]（alias_attributes なし）。
-  #     import 時は username_attributes / alias_attributes の差分が出るため無視する。
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
 
@@ -23,11 +21,12 @@ resource "aws_cognito_user_pool" "this" {
     temporary_password_validity_days = 7
   }
 
-  # メールアドレスでサインイン / パスワード再設定を行うため、検証メールは Cognito から送る
-  #   ※ 既存リソースは SES (DEVELOPER) 経由（mailmaster@<domain>）。
-  #     import 時は email_configuration の差分が出るため無視する（ADR 0004 優先度: 高）。
+  # メールアドレスでサインイン / パスワード再設定を行うため、検証メールは SES から送る
+  #   （既存リソースに合わせる: mailmaster@<domain> 経由）
   email_configuration {
-    email_sending_account = "COGNITO_DEFAULT"
+    email_sending_account = "DEVELOPER"
+    source_arn            = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/${var.mail_domain_name}"
+    from_email_address    = "mailmaster@${var.mail_domain_name}"
   }
 
   account_recovery_setting {
@@ -45,8 +44,8 @@ resource "aws_cognito_user_pool" "this" {
     developer_only_attribute = false
 
     string_attribute_constraints {
-      min_length = 3
-      max_length = 256
+      min_length = 0
+      max_length = 2048
     }
   }
 
@@ -55,7 +54,7 @@ resource "aws_cognito_user_pool" "this" {
   }
 
   admin_create_user_config {
-    allow_admin_create_user_only = false
+    allow_admin_create_user_only = true
 
     invite_message_template {
       email_message = "{username} さんの受信箱が作成されました。パスワードを設定してください: {####}"
@@ -64,30 +63,22 @@ resource "aws_cognito_user_pool" "this" {
     }
   }
 
-  tags = merge(var.tags, { Name = "${var.project_name}-mail-users" })
-
-  # import 戦略（ADR 0004）:
-  #   既存リソースとの差分が出る項目を無視し、apply を成功させる。
-  #   後で段階的に差分を解消する（ADR 0004 の改善点リスト参照）。
-  lifecycle {
-    ignore_changes = [
-      email_configuration,      # 既存: SES (DEVELOPER) / Terraform: COGNITO_DEFAULT
-      admin_create_user_config, # 既存: allow_admin_create_user_only=true
-    ]
-  }
+  tags = merge(var.tags, { Name = coalesce(var.cognito_user_pool_name, "${var.project_name}-mail-users") })
 }
 
 # フロントエンド (Angular SPA) 用のアプリクライアント。
 # secret は発行しない（SPA のため）。ID トークンを API Gateway に付与する。
 resource "aws_cognito_user_pool_client" "web" {
-  name         = "${var.project_name}-web"
+  name         = coalesce(var.cognito_client_name, "${var.project_name}-web")
   user_pool_id = aws_cognito_user_pool.this.id
 
   generate_secret = false
 
-  allowed_oauth_flows                  = ["code", "implicit"]
-  allowed_oauth_flows_user_pool_client = true
-  allowed_oauth_scopes                 = ["openid", "email"]
+  # OAuth flow は callback_urls が空の場合、code/implicit フローは使用不可
+  # tfvars で cognito_callback_urls を設定するまで、明示的に無効化
+  allowed_oauth_flows                  = length(var.cognito_callback_urls) > 0 ? ["code", "implicit"] : []
+  allowed_oauth_flows_user_pool_client = length(var.cognito_callback_urls) > 0 ? true : false
+  allowed_oauth_scopes                 = length(var.cognito_callback_urls) > 0 ? ["openid", "email"] : []
 
   explicit_auth_flows = [
     "ALLOW_USER_SRP_AUTH",
@@ -102,22 +93,21 @@ resource "aws_cognito_user_pool_client" "web" {
   prevent_user_existence_errors = "ENABLED"
   enable_token_revocation       = true
 
-  access_token_validity  = 1  # hours
-  id_token_validity      = 1  # hours
-  refresh_token_validity = 30 # days
+  # token_validity_units は既存リソースに合わせて minutes を使用
+  access_token_validity  = 60 # minutes
+  id_token_validity      = 60 # minutes
+  refresh_token_validity = 5  # days
 
   token_validity_units {
-    access_token  = "hours"
-    id_token      = "hours"
+    access_token  = "minutes"
+    id_token      = "minutes"
     refresh_token = "days"
   }
 
-  # import 戦略（ADR 0004）:
-  #   既存リソースとの差分が出る項目を無視し、apply を成功させる。
-  #   generate_secret は forces replacement のため ignore_changes に含める。
+  # generate_secret は forces replacement のため ignore_changes に含める。
   lifecycle {
     ignore_changes = [
-      generate_secret, # 既存: secret なし / Terraform: false（forces replacement）
+      generate_secret,
     ]
   }
 }
@@ -131,47 +121,9 @@ resource "aws_cognito_user_pool_domain" "this" {
 }
 
 # ---------------------------------------------------------------------------
-# 既存リソースとの差分を無視する設定（import 戦略: ADR 0004）
-#   既存リソースを import する際、Terraform 定義との差分が出る項目を
-#   ignore_changes で無視し、apply を成功させる。
-#   後で段階的に差分を解消する（ADR 0004 の改善点リスト参照）。
-# ---------------------------------------------------------------------------
-
-# SES ドメイン検証の verification_token は provider が自動生成するため、
-#   import 時に差分が出る場合がある。ただし verification_token は
-#   computed のため ignore_changes では無視できない（Terraform 1.5+ で警告）。
-#   → import 後に verification_token の差分が出る場合は、DNS を再設定するか、
-#     ignore_changes を使わずに plan で確認してから apply する。
-
-# Cognito の email_configuration / alias_attributes / admin_create_user_config は
-#   既存リソースとの差分が出るため、cognito.tf で ignore_changes を設定済み。
-
-# API Gateway の endpoint_configuration は既存が EDGE のため、
-#   apigateway.tf で ignore_changes を設定済み。
-
-# ---------------------------------------------------------------------------
 # ユーザーは apply 後に CLI で作成する（パスワードを tf に残したくないため）。
 #   docker compose exec terraform aws cognito-idp admin-create-user \
 #     --user-pool-id <userPoolId> --username alice@example-mail.net \
 #     --user-attributes Name=email,Value=alice@example-mail.net \
 #     --temporary-password '<初期パスワード>'
 # ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# 既存リソースとの差分を無視する設定（import 戦略: ADR 0004）
-#   既存リソースを import する際、Terraform 定義との差分が出る項目を
-#   ignore_changes で無視し、apply を成功させる。
-#   後で段階的に差分を解消する（ADR 0004 の改善点リスト参照）。
-# ---------------------------------------------------------------------------
-
-# SES ドメイン検証の verification_token は provider が自動生成するため、
-#   import 時に差分が出る場合がある。ただし verification_token は
-#   computed のため ignore_changes では無視できない（Terraform 1.5+ で警告）。
-#   → import 後に verification_token の差分が出る場合は、DNS を再設定するか、
-#     ignore_changes を使わずに plan で確認してから apply する。
-
-# Cognito の email_configuration / alias_attributes / admin_create_user_config は
-#   既存リソースとの差分が出るため、cognito.tf で ignore_changes を設定済み。
-
-# API Gateway の endpoint_configuration は既存が EDGE のため、
-#   apigateway.tf で ignore_changes を設定済み。
