@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, inject, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, inject, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -10,11 +10,7 @@ import { MatButtonModule } from '@angular/material/button';
 
 import { Email, EmailService } from '../../../services/email/email.service';
 import { SignoutComponent } from '../../auth/signout/signout.component';
-import { forkJoin } from 'rxjs';
-
-interface EmailWithCheckState extends Email {
-  checked: boolean;
-}
+import { forkJoin, Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-email-list',
@@ -30,12 +26,11 @@ interface EmailWithCheckState extends Email {
   templateUrl: './email-list.component.html',
   styleUrl: './email-list.component.scss',
 })
-export class EmailListComponent implements OnInit {
+export class EmailListComponent implements OnInit, OnDestroy {
   @ViewChild('checkboxTable', { static: true }) checkboxTable!: ElementRef;
 
   protected snackbar: MatSnackBar;
   protected snackbarRef: MatSnackBarRef<TextOnlySnackBar> | null;
-  protected emails: EmailWithCheckState[];
   protected stored: boolean;
   protected hasNext: boolean;
   protected actions: any[];
@@ -43,13 +38,14 @@ export class EmailListComponent implements OnInit {
   protected bulkRequesting: boolean;
   protected displayedColumns: string[];
 
+  private subscriptions = new Subscription();
+
   constructor(
     private emailService: EmailService,
     private router: Router,
   ) {
     this.snackbar = inject(MatSnackBar);
     this.snackbarRef = null;
-    this.emails = [];
     this.stored = false;
     this.hasNext = false;
     this.actions = [
@@ -63,32 +59,42 @@ export class EmailListComponent implements OnInit {
 
   ngOnInit(): void {
     this.snackbarRef = this.snackbar.open('Request emails...');
-    this.emailService.list$().subscribe(this.handleList.bind(this));
+    // EmailService.items が唯一のステータスストア。onChanged$ で更新を購読し、
+    // bulkRead / bulkDelete / detail 遷移からの既読化・削除を即座に反映する。
+    this.subscriptions.add(
+      this.emailService.onChanged$.subscribe(() => this.handleList()),
+    );
+    this.subscriptions.add(this.emailService.list$().subscribe(() => this.handleList()));
   }
 
-  private handleList(emails: Email[]): void {
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
+  }
+
+  /** EmailService.items を直接参照する（画面単位の state は廃止）。 */
+  protected get emails(): Email[] {
+    return this.emailService.items ?? [];
+  }
+
+  private handleList(): void {
     if (this.snackbarRef) {
       this.snackbarRef.dismiss();
+      this.snackbarRef = null;
     }
-    if (emails.length <= 0) {
+    if (this.emails.length <= 0) {
       this.snackbar.open('No message.', 'OK', {'duration': 3000});
     }
-    this.emails = emails.map((email) => {
-      return {...email, checked: false}
-    });
     this.stored = this.emailService.stored;
     this.hasNext = this.emailService.hasNext;
   }
 
-  protected toggleCheckbox(email: EmailWithCheckState, $event: any): void {
-    console.log("check toggleCheckbox");
-    console.log($event);
+  protected toggleCheckbox(email: Email, $event: any): void {
     email.checked = $event.checked;
   }
 
   protected toggleAllCheckboxes($event: any): void {
-    this.emails = this.emails.map((email) => {
-      return {...email, checked: $event.checked};
+    this.emails.forEach((email) => {
+      email.checked = $event.checked;
     });
   }
 
@@ -106,7 +112,6 @@ export class EmailListComponent implements OnInit {
 
   protected handleActionChanged($event: any) {
     this.selectedAction = $event.target.value;
-    console.log('Selected action:', this.selectedAction);
   }
 
   protected handleBulkAction($event: any): void {
@@ -127,16 +132,15 @@ export class EmailListComponent implements OnInit {
   private bulkRead(): void {
     this.snackbarRef = this.snackbar.open('Reading emails...');
     const checkedMessageIds = this.getCheckedMessageIds();
+    // retrieve は既読化をバックエンドが兼務する仕様。成功時に EmailService.items を
+    // 更新し onChanged$ 経由で表示へ伝播させる（markRead は retrieve$ 内でも呼ばれるが、
+    // 選択 ID 全体を確実に既読化するためここで明示的に呼ぶ）。
     const readRequests = checkedMessageIds.map((messageId) => this.emailService.retrieve$(messageId));
     forkJoin(readRequests).subscribe(() => {
-      this.emails.forEach((email) => {
-        // update emails.
-        if (checkedMessageIds.includes(email.messageId)) {
-          email.status = 'read';
-        }
-      });
+      this.emailService.markRead(checkedMessageIds);
       if (this.snackbarRef) {
         this.snackbarRef.dismiss();
+        this.snackbarRef = null;
       }
       this.snackbar.open('Read completed.', 'OK', {duration: 3000});
     });
@@ -147,10 +151,12 @@ export class EmailListComponent implements OnInit {
     const checkedMessageIds = this.getCheckedMessageIds();
     const deleteRequests = checkedMessageIds.map((messageId) => this.emailService.delete$(messageId));
     forkJoin(deleteRequests).subscribe(() => {
-      // delete from emails.
-      this.emails = this.emails.filter((email) => !checkedMessageIds.includes(email.messageId));
+      // delete$ 内で EmailService.items から削除済み（onChanged$ 発火）。
+      // checked 状態も整理する。
+      this.emailService.remove(checkedMessageIds);
       if (this.snackbarRef) {
         this.snackbarRef.dismiss();
+        this.snackbarRef = null;
       }
       this.snackbar.open('Delete completed.', 'OK', {duration: 3000});
     });
@@ -158,7 +164,7 @@ export class EmailListComponent implements OnInit {
 
   protected listNext(): void {
     this.snackbarRef = this.snackbar.open('Request emails...');
-    this.emailService.listNext$().subscribe(this.handleList.bind(this));
+    this.subscriptions.add(this.emailService.listNext$().subscribe(() => this.handleList()));
   }
 
   protected toDetail(messageId: string): void {

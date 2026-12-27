@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 
+import { ForgotPasswordComponent } from './components/auth/forgot-password/forgot-password.component';
 import { RenewPasswordComponent } from './components/auth/renew-password/renew-password.component';
 import { SigninComponent } from './components/auth/signin/signin.component';
 import { EmailListComponent } from './components/email/email-list/email-list.component';
@@ -10,6 +11,10 @@ export const routes: Routes = [
   {
     path: '',
     component: SigninComponent,
+  },
+  {
+    path: 'forgot-password',
+    component: ForgotPasswordComponent,
   },
   {
     path: 'renew-password',
