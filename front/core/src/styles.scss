@@ -1,4 +1,189 @@
-/* You can add global styles to this file, and also import other style files */
+// ---------------------------------------------------------------------------
+// Angular Material 3 テーマ（ADR-0008 Phase 1-a）
+//
+// ブランドカラー: メールの「青」を基調とする。
+//   - primary: $azure-palette（旧 prebuilt テーマ azure-blue と同一の青系統。
+//     primary #005cbb のため M3 移行時の表示崩れリスクを最小化する）
+//   - tertiary: $blue-palette（補助青）
+//   ※ 独自のトーンパレットへの差し替えは Phase 5（ブランディング）でブランド
+//     確定後に `map.merge(mat.$azure-palette, (...))` で検討する。
+// ダークモードはスコープ外（theme-type: light 固定）。必要なら別 ADR で対応。
+// ---------------------------------------------------------------------------
+@use '@angular/material' as mat;
 
-html, body { height: 100%; }
-body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
+html {
+  height: 100%;
+
+  @include mat.theme(
+    (
+      color: (
+        theme-type: light,
+        primary: mat.$azure-palette,
+        tertiary: mat.$blue-palette,
+      ),
+      // 日本語対応のフォントスタック（Noto Sans JP）を含める。
+      // M3 タイポグラフィの weight は regular=400 / medium=500 / bold=700。
+      typography: (
+          plain-family: 'Roboto, "Noto Sans JP", sans-serif',
+          brand-family: 'Roboto, "Noto Sans JP", sans-serif',
+          bold-weight: 700,
+          medium-weight: 500,
+          regular-weight: 400,
+        ),
+      density: 0,
+    )
+  );
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  color-scheme: light;
+  font-family: Roboto, 'Noto Sans JP', sans-serif;
+  background-color: var(--mat-sys-background, #faf9fd);
+  color: var(--mat-sys-on-background, #1a1b1f);
+}
+
+// ---------------------------------------------------------------------------
+// タイポグラフィスケール（ADR-0008 Phase 1-b）
+// M3 の typescale トークンを見出し・本文に適用する。
+// ---------------------------------------------------------------------------
+h1 {
+  font: var(--mat-sys-headline-medium);
+}
+
+h2 {
+  font: var(--mat-sys-headline-small);
+}
+
+h3 {
+  font: var(--mat-sys-title-large);
+}
+
+h4 {
+  font: var(--mat-sys-title-medium);
+}
+
+// ---------------------------------------------------------------------------
+// 共通レイアウト（ADR-0008 Phase 1-c）
+// ---------------------------------------------------------------------------
+
+// 認証系画面（signin / forgot-password / renew-password）共通のラッパー。
+// カード 1 枚を画面の中央（垂直 + 水平）に配置する。
+.auth-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 1.5rem;
+  box-sizing: border-box;
+}
+
+// 認証系画面共通のカード（ADR-0008 Phase 2）。
+// 影・大きめ角丸・上部が primary 寄りに淡いグラデーションした背景で装飾する。
+.auth-card {
+  width: 100%;
+  max-width: 26rem;
+  border-radius: 1.5rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--mat-sys-primary) 7%, var(--mat-sys-surface)) 0%,
+    var(--mat-sys-surface) 45%
+  );
+
+  mat-card-header {
+    justify-content: center;
+
+    mat-card-title h2 {
+      margin: 0;
+      text-align: center;
+    }
+  }
+
+  mat-card-content form {
+    display: flex;
+    flex-direction: column;
+
+    mat-form-field {
+      width: 100%;
+    }
+  }
+}
+
+// 認証系画面共通のロゴ（メールアイコン + サービス名）。カード上部に配置する。
+.auth-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding-top: 1rem;
+
+  .auth-brand__icon {
+    width: 2.25rem;
+    height: 2.25rem;
+    font-size: 2.25rem;
+    color: var(--mat-sys-primary);
+  }
+
+  .auth-brand__name {
+    font: var(--mat-sys-title-large);
+    color: var(--mat-sys-on-surface);
+    letter-spacing: 0.02em;
+  }
+}
+
+// カード内の送信ボタン + テキストリンクの縦積み配置。
+.auth-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+
+  button[mat-flat-button],
+  a[mat-button] {
+    width: 100%;
+  }
+}
+
+// フロー成功時の案内メッセージ（forgot-password 等）。
+.auth-success {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  color: var(--mat-sys-primary);
+  font: var(--mat-sys-body-medium);
+
+  mat-icon {
+    color: var(--mat-sys-primary);
+  }
+}
+
+// メール一覧・詳細共通のページレイアウト。
+// 最大幅を制限して中央寄せし、本文周りに余白を取る。背景色は body の
+// --mat-sys-background を使用する。Phase 3 以降で適用する。
+.page-layout {
+  max-width: 75rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  box-sizing: border-box;
+}
+
+// ---------------------------------------------------------------------------
+// レスポンシブ調整（ADR-0008 Phase 5-c）
+// モバイル幅（〜600px）ではパディングを縮小し、カード・コンテンツの表示領域を確保する。
+// ---------------------------------------------------------------------------
+@media (max-width: 600px) {
+  .auth-layout {
+    padding: 1rem;
+  }
+
+  .page-layout {
+    padding: 1rem;
+  }
+}

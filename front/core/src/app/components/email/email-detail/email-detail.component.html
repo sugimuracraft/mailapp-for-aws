@@ -1,19 +1,66 @@
-@if (email) {
-  <div>
-    <div class="subject">{{ email!.subject }}</div>
-    <div class="header">
-      <div class="from">{{ email!.from }}</div>
-      <div class="received-at">{{ email!.receivedAt | date: 'YYYY.MM.dd hh:mm' }}</div>
-      <div><button (click)="delete()">Delete</button></div>
+<div class="page-layout">
+  @if (email) {
+    <mat-card class="detail-card" appearance="outlined">
+      <!-- アクション: 一覧に戻る（左）+ 削除（右）（ADR-0008 4-a） -->
+      <div class="detail-card__actions">
+        <button mat-icon-button type="button" (click)="backToList()" aria-label="一覧に戻る" matTooltip="一覧に戻る">
+          <mat-icon aria-hidden="true">arrow_back</mat-icon>
+        </button>
+        <span class="detail-card__spacer"></span>
+        <button mat-raised-button color="warn" type="button" (click)="askDelete()">
+          <mat-icon aria-hidden="true">delete</mat-icon>
+          削除
+        </button>
+      </div>
+
+      <!-- 削除確認バー（confirm() 相当: ADR-0008 4-a。MatDialog の追加バンドルを回避して確認を実現） -->
+      @if (confirmingDelete) {
+        <div class="detail-card__confirm" role="alert">
+          <mat-icon aria-hidden="true">warning</mat-icon>
+          <span>このメールを削除しますか？この操作は取り消せません。</span>
+          <span class="detail-card__spacer"></span>
+          <button mat-stroked-button type="button" (click)="cancelDelete()">キャンセル</button>
+          <button mat-raised-button color="warn" type="button" (click)="confirmDelete()">
+            <mat-icon aria-hidden="true">delete</mat-icon>
+            削除
+          </button>
+        </div>
+      }
+
+      <!-- ヘッダー: 件名・送信者・受信日時（ADR-0008 4-a）。DatePipe は暦年 yyyy（YYYY は NG02300） -->
+      <h2 class="detail-card__subject">{{ email.subject || '(件名なし)' }}</h2>
+      <div class="detail-card__meta">
+        <span class="detail-card__meta-item">
+          <mat-icon aria-hidden="true">person</mat-icon>
+          {{ email.from || '（送信者不明）' }}
+        </span>
+        <span class="detail-card__meta-item">
+          <mat-icon aria-hidden="true">schedule</mat-icon>
+          {{ email.receivedAt | date: 'yyyy.MM.dd hh:mm' }}
+        </span>
+      </div>
+
+      <mat-divider></mat-divider>
+
+      <!-- 本文: HTML は sandbox 付き iframe（ADR-0006 サニタイズ未対応の軽減）/ テキストは pre（ADR-0008 4-a） -->
+      <div class="detail-card__body">
+        @if (parsedBody.html) {
+          <iframe class="mail-frame" [srcdoc]="parsedBody.html" sandbox="" title="メール本文"></iframe>
+        } @else if (parsedBody.text) {
+          <pre class="mail-text">{{ parsedBody.text }}</pre>
+        } @else {
+          <div class="mail-empty">
+            <mat-icon aria-hidden="true">mail_outline</mat-icon>
+            <p>本文を表示できません。</p>
+          </div>
+        }
+      </div>
+    </mat-card>
+  } @else {
+    <!-- 読み込み中 / メール未取得（ADR-0008 4-a） -->
+    <div class="detail-loading">
+      <mat-icon aria-hidden="true">mail_outline</mat-icon>
+      <p>メールを読み込んでいます...</p>
     </div>
-    @if (parsedBody.html) {
-      <div [innerHTML]="parsedBody.html"></div>
-    }
-    @if (!parsedBody.html && parsedBody.text) {
-      <pre class="body">{{ parsedBody.text }}</pre>
-    }
-    @if (!parsedBody.html && !parsedBody.text) {
-      <div>Can't Display Message.</div>
-    }
-  </div>
-}
+  }
+</div>

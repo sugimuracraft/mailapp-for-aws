@@ -1,8 +1,14 @@
 import { Component, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { Subscription } from 'rxjs';
 
+import { environment } from '../../../../environments/environment';
 import { AuthService } from '../../../services/auth/auth.service';
 
 /**
@@ -12,12 +18,22 @@ import { AuthService } from '../../../services/auth/auth.service';
  */
 @Component({
   selector: 'app-forgot-password',
-  imports: [ReactiveFormsModule],
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatCardModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+  ],
   templateUrl: './forgot-password.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './forgot-password.component.scss',
 })
 export class ForgotPasswordComponent implements OnDestroy {
+  /** サービス名（ADR-0008 Phase 6）: environment.mailAppName を参照する。 */
+  protected appName = environment.mailAppName;
+
   errorMessage: string;
   successMessage: string;
   /** true のとき確認コード + 新パスワード入力ステップを表示する。 */

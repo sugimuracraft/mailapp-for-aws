@@ -1,25 +1,34 @@
-<mat-card appearance="outlined">
-  <mat-card-title>
-    <h2>サインイン</h2>
-  </mat-card-title>
-  <mat-card-content>
-    <form [formGroup]="form" (ngSubmit)="onSubmit()">
-      <mat-form-field appearance="outline">
-        <mat-label>ユーザー名</mat-label>
-        <input matInput formControlName="username" />
-      </mat-form-field>
+<div class="auth-layout">
+  <mat-card class="auth-card" appearance="outlined">
+    <div class="auth-brand">
+      <mat-icon class="auth-brand__icon" aria-hidden="true">mark_email_unread</mat-icon>
+      <span class="auth-brand__name">{{ appName }}</span>
+    </div>
+    <mat-card-header>
+      <mat-card-title>
+        <h2>サインイン</h2>
+      </mat-card-title>
+    </mat-card-header>
+    <mat-card-content>
+      <form [formGroup]="form" (ngSubmit)="onSubmit()">
+        <mat-form-field appearance="outline">
+          <mat-label>ユーザー名</mat-label>
+          <input matInput formControlName="username" autocomplete="username" />
+        </mat-form-field>
 
-      <mat-form-field appearance="outline">
-        <mat-label>パスワード</mat-label>
-        <input matInput type="password" formControlName="password" />
-      </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>パスワード</mat-label>
+          <input matInput type="password" formControlName="password" autocomplete="current-password" />
+          @if (errorMessage) {
+            <mat-error>{{ errorMessage }}</mat-error>
+          }
+        </mat-form-field>
 
-      @if (errorMessage) {
-        <p>{{ errorMessage }}</p>
-      }
-
-      <button mat-raised-button color="primary" type="submit">サインイン</button>
-      <a (click)="toForgotPassword()">パスワードを忘れた方</a>
-    </form>
-  </mat-card-content>
-</mat-card>
+        <div class="auth-actions">
+          <button mat-flat-button color="primary" type="submit">サインイン</button>
+          <a mat-button color="primary" (click)="toForgotPassword()">パスワードを忘れた方</a>
+        </div>
+      </form>
+    </mat-card-content>
+  </mat-card>
+</div>

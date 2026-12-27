@@ -5,21 +5,34 @@ import { CognitoUserSession } from 'amazon-cognito-identity-js';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBarModule } from '@angular/material/snack-bar';
 import { Subscription } from 'rxjs';
 
+import { environment } from '../../../../environments/environment';
 import { AuthService, NewPasswordRequiredArgs } from '../../../services/auth/auth.service';
 
 @Component({
   selector: 'app-signin',
   standalone: true,
-  imports: [ReactiveFormsModule, MatButtonModule, MatCardModule, MatFormFieldModule, MatInputModule, MatSnackBarModule],
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatCardModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatSnackBarModule,
+  ],
   templateUrl: './signin.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./signin.component.scss'],
 })
 export class SigninComponent implements OnInit, OnDestroy {
+  /** サービス名（ADR-0008 Phase 6）: environment.mailAppName を参照する。 */
+  protected appName = environment.mailAppName;
+
   errorMessage: string;
   form: FormGroup;
 

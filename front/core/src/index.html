@@ -1,14 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
   <head>
     <meta charset="utf-8" />
-    <title>Core</title>
+    <!-- サービス名（ADR-0008 5-a / C-9） -->
+    <title>example-mail.net</title>
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/x-icon" href="favicon.ico" />
-      <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-</head>
+    <!-- ブランドカラー（M3 primary #005cbb）: モバイルブラウザのツールバーを着色（ADR-0008 5-a / 5-c） -->
+    <meta name="theme-color" content="#005cbb" />
+    <!-- 独自 favicon（ADR-0008 5-a）: ブランド青の角丸四角 + 封筒。src/assets/ に配置し ng 標準の丸型を削除 -->
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
+  </head>
   <body>
     <script>
       global = globalThis; // define global for amazon-cognito-identity-js.

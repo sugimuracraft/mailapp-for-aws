@@ -15,16 +15,16 @@ describe('AppComponent', () => {
     expect(app).toBeTruthy();
   });
 
-  it(`should have the 'core' title`, () => {
+  it(`should have the service name as title`, () => {
     const fixture = TestBed.createComponent(AppComponent);
     const app = fixture.componentInstance;
-    expect(app.title).toEqual('core');
+    expect(app.title).toEqual('example-mail.net');
   });
 
-  it('should render title', () => {
+  it('should not render the app title heading (ADR-0008 C-1)', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('core');
+    expect(compiled.querySelector('h1')).toBeNull();
   });
 });
