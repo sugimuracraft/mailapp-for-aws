@@ -1,4 +1,4 @@
-// function name: SaintSouthMailService-RetrieveEmail
+// function name: ExampleMailService-RetrieveEmail
 
 import {
     CopyObjectCommand,

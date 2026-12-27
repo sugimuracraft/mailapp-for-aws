@@ -2,6 +2,8 @@
 
 API Gateway (with Cognito Auth) + Lambda + DynamoDB, S3.
 
+プロジェクト全体の概要は [ARCHITECTURE.md](./ARCHITECTURE.md) を参照。
+
 * [DynamoDB SDK for JavaScript (v3)](https://docs.aws.amazon.com/ja_jp/sdk-for-javascript/v3/developer-guide/javascript_dynamodb_code_examples.html)
 * [S3 SDK for JavaScript (v3)](https://docs.aws.amazon.com/ja_jp/sdk-for-javascript/v3/developer-guide/javascript_s3_code_examples.html)
 

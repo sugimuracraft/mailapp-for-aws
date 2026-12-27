@@ -1,0 +1,19 @@
+# Terraform の作業ファイル（state / プロバイダキャッシュ / zip 中間生成物）
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Lambda デプロイパッケージの生成物
+.terraform-build/

@@ -1,0 +1,7 @@
+{
+  "name": "example-mail-handle-receive-ses-mail",
+  "version": "1.0.0",
+  "description": "SES 受信メール処理 Lambda 関数 (AWS SDK v3 は Lambda ランタイム組み込みのため依存関係を持たない)",
+  "private": true,
+  "type": "module"
+}

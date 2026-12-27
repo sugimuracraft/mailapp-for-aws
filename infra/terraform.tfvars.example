@@ -1,0 +1,74 @@
+# tfvars は gitignore 済み。このファイルは terraform.tfvars としてコピーして使う。
+#   cp infra/terraform.tfvars.example infra/terraform.tfvars
+#   → 値を確認・調整してから terraform plan / apply を実行する。
+
+# ---------------------------------------------------------------------------
+# 既存リソースに合わせるための tfvars（ADR 0004）
+# ---------------------------------------------------------------------------
+
+# プロジェクト名（既存リソースの命名に合わせる）
+#   IAM ロール / API Gateway 名 / Lambda 関数名が ${project_name} で生成される。
+project_name = "MailApp"
+
+# IAM ロール名（既存リソースに合わせる）
+ses_lambda_role_name = "LambdaHandleReceiveSESMail"
+api_lambda_role_name = "LambdaHandleServiceAsAPIBackend"
+
+# Cognito の名前（既存リソースに合わせる）
+cognito_user_pool_name = "users"
+cognito_client_name    = "mailapp"
+
+# CloudFront OAC（既存の ID を使用。未指定なら Terraform で新規作成）
+#   aws cloudfront list-origin-access-controls --query 'OriginAccessControlList.Items[?Name==`...`].Id'
+# cloudfront_oac_id = "E1L9M7YG4R8KAT"
+
+# メールドメイン
+mail_domain_name = "example.com"
+
+# S3 バケット名（既存に合わせる）
+s3_bucket_name      = "mailbox.example.com"
+web_bucket_name     = "mailapp.example.com"
+
+# DynamoDB テーブル名（既存に合わせる）
+dynamodb_table_name = "mailbox"
+
+# Lambda ランタイム / タイムアウト（既存に合わせる）
+lambda_runtime     = "nodejs24.x"
+lambda_timeout_ses = 3
+lambda_timeout_api = 3
+
+# カスタムドメイン
+api_domain_name = "mailapi.example.com"
+web_domain_name = "mailapp.example.com"
+
+# ACM 証明書（api と web で別証明書を使用）
+#   arn:aws:acm:us-east-1:<account-id>:certificate/<id>
+#   api: <api-certificate-id>
+#   web: <web-certificate-id>
+api_acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/api-certificate-id"
+web_acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/web-certificate-id"
+
+# CORS で許可する Origin（フロントエンドの URL）
+cors_allow_origin = "https://mailapp.example.com"
+
+# Route53 ゾーン名（DNS レコード自動投入用）
+route53_zone_name = "example.com"
+
+# API Gateway ステージ名（既存に合わせる）
+api_stage_name = "production"
+
+# SES 受信ルールセット名 / ルール名（既存に合わせる）
+ses_receipt_rule_set_name = "example.com-receive"
+ses_receipt_rule_name     = "receive"
+
+# Cognito のコールバック / ログアウト URL（フロントエンドのデプロイ後に設定）
+# cognito_callback_urls = ["https://mailapp.example.com"]
+# cognito_logout_urls   = ["https://mailapp.example.com"]
+
+# Cognito hosted UI のドメインプレフィックス（既存は未設定）
+# cognito_domain_prefix = "mailapp"
+
+# タグ（任意）
+# tags = {
+#   Environment = "production"
+# }
