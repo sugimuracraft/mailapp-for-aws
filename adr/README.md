@@ -15,6 +15,7 @@
 | [0007](./0007-angular-v22-upgrade.md) | Angular v19 → v22 アップグレード計画 | **完了（Phase 0〜4 実施済み）** |
 | [0008](./0008-ui-redesign.md) | フロントエンド UI デザイン刷新（見栄え改善） | **完了（Phase 1〜6 実施済み）** |
 | [0009](./0009-open-issues.md) | 未解決事項の統合リスト（Open Issues） | **作成（作業バックログ。未解決項目の正）** |
+| [0010](./0010-terraform-s3-backend.md) | Terraform state の S3 バックエンド化と AWS_PROFILE 運用 | **未実施（TODO・検証項目は本書が正）** |
 
 ## セッション引き継ぎ方
 

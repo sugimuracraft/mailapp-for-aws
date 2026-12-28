@@ -1,6 +1,14 @@
 # tfvars は gitignore 済み。このファイルは terraform.tfvars としてコピーして使う。
 #   cp infra/terraform.tfvars.example infra/terraform.tfvars
 #   → 値を確認・調整してから terraform plan / apply を実行する。
+#
+# ⚠️ tfvars に state / backend 関連の値（bucket / key / region 等）を書かないこと（ADR 0010 T-15 / T-16）。
+#    backend 設定は terraform.tfvars より前に評価されるため、変数（tfvars）から制御できない。
+#    → state の保存先は infra/backend.tf（backend.tf.example からコピー・gitignore 済み）に書く。
+#    → 環境切り替えは AWS_PROFILE + backend.tf + terraform.tfvars の 3 点セットで行う（ADR 0010 決定事項 8）。
+#      整合不変条件: backend.tf の bucket の <account-id> == AWS_PROFILE のアカウント ID、
+#      backend.tf の region == var.aws_region（または既定 us-west-2）、
+#      tfvars の ACM ARN 等のアカウント ID == AWS_PROFILE のアカウント ID。
 
 # ---------------------------------------------------------------------------
 # 既存リソースに合わせるための tfvars（ADR 0004）

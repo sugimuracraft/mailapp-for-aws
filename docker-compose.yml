@@ -28,11 +28,16 @@ services:
       # AWS 認証情報をコンテナに引き継ぐ（環境変数 or ~/.aws をそのまま使う）
       - ${HOME}/.aws:/root/.aws:ro
     environment:
-      - AWS_PROFILE=${AWS_PROFILE}
+      # AWS 認証情報はホストの環境変数からパススルーする（リスト形式。ADR 0010 T-13）。
+      #   - ホストで未設定の変数はコンテナに渡されない（空文字渡しと警告が出ない。実測済み）。
+      #   - 設定されている場合のみ値が引き継がれ、未設定時は ~/.aws の認証情報チェーンにフォールバックする。
+      # ⚠️ 本プロジェクトでは実行前に `export AWS_PROFILE=<プロファイル>` を必須とする（ADR 0010 決定事項 4）。
+      #   AWS_PROFILE 未設定だと ~/.aws の default プロファイル（想定外アカウント）が使われるリスクがある。
+      - AWS_PROFILE
+      - AWS_ACCESS_KEY_ID
+      - AWS_SECRET_ACCESS_KEY
+      - AWS_SESSION_TOKEN
       - AWS_REGION=${AWS_REGION:-us-west-2}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_SESSION_TOKEN=${AWS_SESSION_TOKEN}
       # Lambda ソース（lambda-functions/）のパスをコンテナ内の絶対パスで渡す。
       # infra/ だけを /code にマウントしているため、相対パスでは解決できない。
       - TF_VAR_lambda_source_dir=/lambda-functions
