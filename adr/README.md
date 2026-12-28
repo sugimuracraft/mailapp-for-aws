@@ -7,32 +7,27 @@
 | # | タイトル | 状態 |
 |---|---|---|
 | [0001](./0001-terraform-in-docker.md) | Terraform は Docker コンテナ内で実行する | 採用（AWS CLI 部分は解決済み → 0003） |
-| [0002](./0002-aws-resources.md) | AWS リソース構成（infra/ の中身） | 採用（apply 未実施） |
+| [0002](./0002-aws-resources.md) | AWS リソース構成（infra/ の中身） | 採用（apply 済み → 0009 I-1） |
 | [0003](./0003-terraform-docker-aws-cli.md) | Terraform コンテナへの AWS CLI 同梱 | **解決済み（2026-12-26）** |
-| [0004](./0004-existing-resources-alignment.md) | 既存 AWS リソースとの整合と import 戦略 | **調査完了・tfvars 作成済み・plan 成功** |
-| [0005](./0005-apply-readiness-review.md) | Terraform レシピ精査と apply 前確認 | **未実施（別セッションで対応）** |
-| [0006](./0006-front-auth-gaps.md) | フロントエンドの未実装機能と既知の不具合（調査記録） | **調査完了・未対応** |
-| [0007](./0007-angular-v22-upgrade.md) | Angular v19 → v22 アップグレード計画 | **未着手（TODOリスト作成済み）** |
-| [0008](./0008-ui-redesign.md) | フロントエンド UI デザイン刷新（見栄え改善） | **未着手（TODOリスト作成済み）** |
+| [0004](./0004-existing-resources-alignment.md) | 既存 AWS リソースとの整合と import 戦略 | **完了（import・apply 済み）** |
+| [0005](./0005-import-strategy.md) | 既存リソースの import と plan 差分の最小化 | **完了（import 61 リソース・差分最小化済み）** |
+| [0006](./0006-front-auth-gaps.md) | フロントエンドの未実装機能と既知の不具合（調査記録） | **完了（実装・動作確認済み。4-d のみ別 issue）** |
+| [0007](./0007-angular-v22-upgrade.md) | Angular v19 → v22 アップグレード計画 | **完了（Phase 0〜4 実施済み）** |
+| [0008](./0008-ui-redesign.md) | フロントエンド UI デザイン刷新（見栄え改善） | **完了（Phase 1〜6 実施済み）** |
+| [0009](./0009-open-issues.md) | 未解決事項の統合リスト（Open Issues） | **作成（作業バックログ。未解決項目の正）** |
 
 ## セッション引き継ぎ方
 
 1. `ARCHITECTURE.md` でプロジェクト全体像を把握する。
-2. このディレクトリの 0001〜0004 を読む。特に：
-   - **0003**: Dockerfile 修正（AWS CLI の問題）→ **解決済み**
-   - **0004**: 既存リソースとの差分と import 戦略（現在の作業状況の正）
-3. `git status` で未コミットの変更を確認する（infra/, docker/terraform/, adr/,
-   lambda-functions 再構成, docker-compose.yml, README.md）。
+2. **現在の作業状況（未解決事項）の正は [0009](./0009-open-issues.md)**。
+   0001〜0008 の残課題を統合し、優先度・出典付きで整理したもの。
+3. ADR 0001〜0008 は完了済み。詳細な経緯は各ファイルの作業ログを参照。
 
-## 次のセッションでの作業手順（ADR 0004 / 0005 より）
+## 作業状況（2026-12-27 時点）
 
-1. ~~**Dockerfile 修正**（ADR 0003）~~ → **完了**
-2. ~~**tfvars 作成**（既存リソースに合わせる）~~ → **完了**（`infra/terraform.tfvars.example`）
-3. ~~**`terraform init` → `plan`** で差分確認~~ → **完了**（79 to add, 0 to change）
-4. ~~**import 実行**~~ → **完了（20 リソース取り込み済み）**
-5. ~~**`terraform plan` で差分確認**~~ → **完了（59 to add, 16 to change, 0 to destroy）**
-6. **apply 前確認**（ADR 0005 のチェックリスト）:
-   - AWS 認証情報の更新（ExpiredToken → `aws sts get-caller-identity` で確認）
-   - 書き込み権限付き Profile の用意（apply に必要）
-   - ADR 0005 の論点 A〜F の精査（API Gateway / IAM / CloudFront / Cognito / SES）
-7. **`terraform apply`** → 差分ゼロ or 許容できる変更を確認してから実行
+- **Terraform / AWS**: 既存リソースの import・`terraform apply` 済み（0009 I-1〜I-5）。
+  Cognito ユーザー作成・front の environment 反映済み。`.terraform.lock.hcl` はコミットしない方針（I-6）。
+- **フロントエンド**: Angular v22 アップグレード（0007）・UI 刷新（0008）・認証まわりの不具合修正（0006）完了。
+  chromium の Dockerfile 恒久化（E-1）・tsconfig 整備（E-3）・バンドル軽量化（E-4）も対応済み。
+- **残る未解決事項は [0009](./0009-open-issues.md) を参照**。実質的に残るのは
+  F-1「bulkRead の過剰リクエスト（別 issue 推奨）」と I-7「DynamoDB 非推奨警告（provider v6 まで保留）」のみ。

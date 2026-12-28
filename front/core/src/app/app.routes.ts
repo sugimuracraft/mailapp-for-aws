@@ -5,7 +5,6 @@ import { RenewPasswordComponent } from './components/auth/renew-password/renew-p
 import { SigninComponent } from './components/auth/signin/signin.component';
 import { EmailListComponent } from './components/email/email-list/email-list.component';
 import { authGuard } from './guards/auth/auth.guard';
-import { EmailDetailComponent } from './components/email/email-detail/email-detail.component';
 
 export const routes: Routes = [
   {
@@ -32,8 +31,13 @@ export const routes: Routes = [
     //]
   },
   {
+    // 詳細ルートは遅延ロードし、postal-mime（ここでのみ使用）を初期バンドルから外す（ADR-0009 E-4）。
+    // `withComponentInputBinding()` により :id → @Input() id のバインドは遅延ロード後も維持される。
     path: 'emails/:id',
-    component: EmailDetailComponent,
+    loadComponent: () =>
+      import('./components/email/email-detail/email-detail.component').then(
+        (m) => m.EmailDetailComponent,
+      ),
     canActivate: [authGuard],
   },
 ];
