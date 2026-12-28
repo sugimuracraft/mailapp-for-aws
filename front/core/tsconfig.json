@@ -18,7 +18,12 @@
     "importHelpers": true,
     "target": "ES2022",
     "module": "ES2022",
-    "useDefineForClassFields": false
+    "useDefineForClassFields": false,
+    /* spec ファイル（describe / it / expect / jasmine 名前空間）に Jasmine グローバルが必要。
+       tsconfig.app.json（types: []）と tsconfig.spec.json（types: ["jasmine"]）はそれぞれ
+       `types` を上書きするため、この設定が効くのは基底 config に対する素の
+       `npx tsc --noEmit` のみ（ADR-0009 E-3）。 */
+    "types": ["jasmine"]
   },
   "angularCompilerOptions": {
     "enableI18nLegacyMessageIdFormat": false,

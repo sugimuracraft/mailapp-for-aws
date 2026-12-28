@@ -115,6 +115,13 @@ docker compose exec front npm start   # = ng serve --host 0.0.0.0
 
 ブラウザは `http://localhost:14200/` を開く。
 
+> **⚠️ Vite watcher に注意（macOS Docker Desktop）**: Angular v22 の dev サーバーは Vite ベースで、
+> その watcher（inotify）は macOS Docker Desktop 上で**ホスト側ファイル変更を検知しない**。
+> ホストで `front/core` を編集しても、コンテナ内の `ng serve` は stale なモジュールを供給し続ける
+> （`index.html` のみリクエストごとにディスクから読み込み反映）。**ソース編集後は必ず `ng serve` を再起動すること。**
+> なお `pkill -f "ng serve"` は自分自身の sh -c コマンドラインにマッチしてセルフキルするため、
+> 再起動パターンは `pkill -f "ng [s]erve"` のように使う。（出典: ADR-0008 Phase 5 / ADR-0009 D-1）
+
 ### ローカル（Node.js 直）
 
 ```sh
