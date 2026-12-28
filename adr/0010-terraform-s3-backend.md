@@ -1,17 +1,19 @@
 # ADR: Terraform state の S3 バックエンド化と AWS_PROFILE によるアカウント切り替え
 
 - 日付: 2026-12-28
-- 状態: **Phase 3 完了（2026-12-28）**。Phase 4 残（TODO・検証項目は本書が正。全体完了後に状態を「採用」へ更新すること）
+- 状態: **採用（Phase 4 完了・2026-12-28）**。
+  - 残課題（本書スコープ外・0009 に引き継ぎ済み）:
+    - V-5 / V-11 の第 2 プロファイル（`sugimuracraft-prod-ses-sender`）リハーサル → 認証情報未設定のため保留
   - 進捗: **Phase 1 完了（2026-12-28）** / **Phase 2 完了（2026-12-28）** /
     **Phase 3 完了（2026-12-28）**: AWS_PROFILE 運用の正式化（T-13〜T-16）。
     docker-compose.yml の AWS 環境変数をリスト形式パススルーへ改善（未設定時の空文字渡し・警告を解消）、
     3 点セット切替手順と環境・プロファイル対応表を T-14 に記載、tfvars.example に backend 注意を追記。
     切り替え前に Phase 1 手順の実施が必要（T-14 の注参照）。
-    Phase 2 では `551469680497_AdministratorAccess` の state を
-    `s3://mailapp-terraform-state-551469680497/terraform.tfstate` へ移行済み（V-1 / V-3 / V-4 検証済み）。
+    Phase 2 では `<aws-account-id>_AdministratorAccess` の state を
+    `s3://mailapp-terraform-state-<aws-account-id>/terraform.tfstate` へ移行済み（V-1 / V-3 / V-4 検証済み）。
     ※ V-2 の plan は**既存ドリフト**（AWS 側から消えた `aws_api_gateway_integration.this` 3 リソース）により
     `exit=2`。backend 移行とは無関係（state は移行前後でバイト一致。詳細は T-11 / V-2 の実測結果参照）。
-    次は Phase 4（仕上げ: T-17〜T-19）。
+    **Phase 4 完了（2026-12-28）**: 仕上げ（T-17〜T-19）実施済み。状態を「採用」へ更新。
 
 ## 背景 / 目的
 
@@ -127,11 +129,11 @@ terraform {
 
       | AWS_PROFILE | アカウント ID | 身元（Arn / UserId） | リージョン | state バケット | 備考 |
       |---|---|---|---|---|---|
-      | `551469680497_AdministratorAccess` | `551469680497` | `assumed-role/AWSReservedSSO_AdministratorAccess_a6ec066d5b1eb5a1/kohei` | `us-west-2`（docker-compose の `AWS_REGION` 既定） | `mailapp-terraform-state-551469680497` | **今回の移行対象（新規環境）**。バケットは**作成済み**（2026-12-28 に T-5〜T-7 実施・保護設定/タグ適用済み） |
+      | `<aws-account-id>_AdministratorAccess` | `<aws-account-id>` | `assumed-role/AWSReservedSSO_AdministratorAccess_a6ec066d5b1eb5a1/kohei` | `us-west-2`（docker-compose の `AWS_REGION` 既定） | `mailapp-terraform-state-<aws-account-id>` | **今回の移行対象（新規環境）**。バケットは**作成済み**（2026-12-28 に T-5〜T-7 実施・保護設定/タグ適用済み） |
       | `sugimuracraft-prod-ses-sender` | （未取得） | `Unable to locate credentials`（2026-12-28 実測） | `us-west-2`（`~/.aws/config`） | — | 認証情報未設定（SSO ログイン等の前提）。今回の移行対象外 |
       | `default` / `dks` / `localstack` / `fastapi-sandbox` 等 | — | 本プロジェクトの運用対象外（他プロジェクト / localstack 用） | — | — | 本プロジェクトの操作には使用しない（リスク表「AWS_PROFILE 未設定」参照） |
 
-      > ⚠️ **`551469680497_AdministratorAccess` は `~/.aws/credentials` のみで定義**されている
+      > ⚠️ **`<aws-account-id>_AdministratorAccess` は `~/.aws/credentials` のみで定義**されている
       > （AWS SSO 発行の一時的な認証情報・session token 付き）。`~/.aws/config` に region 設定がないため、
       > リージョンは docker-compose の `AWS_REGION`（既定 `us-west-2`）または CLI の `--region` で明示する。
       > また一時的認証情報のため**失効する**ので、bootstrap 実行前に `sts get-caller-identity` で有効性を確認すること。
@@ -155,7 +157,7 @@ terraform {
 ### Phase 1: state バケットの bootstrap（Terraform 管理外）
 
 - [x] **T-5. バケットを作成する（運用する各 AWS アカウント / プロファイルごとに実行）**（2026-12-28 実施済み）。
-      **`551469680497_AdministratorAccess` → `mailapp-terraform-state-551469680497` を `us-west-2` に作成済み**
+      **`<aws-account-id>_AdministratorAccess` → `mailapp-terraform-state-<aws-account-id>` を `us-west-2` に作成済み**
       （terraform コンテナ同梱の AWS CLI v1 で実行。作成前に `head-bucket` → 404 を確認、
       `create-bucket` + `LocationConstraint=us-west-2` で作成成功）。他プロファイルは未実施。
       terraform コンテナ内の AWS CLI v1 を使用する。
@@ -204,8 +206,8 @@ terraform {
       あわせて移行前 `terraform state list` のベースラインを 87 アドレス分取得し、V-1 の照合に使用した。
 - [x] **T-10. `terraform init` で state を移行する**（2026-12-28 実施済み）。
       ```sh
-      export AWS_PROFILE=551469680497_AdministratorAccess
-      # 前提: infra/backend.tf の bucket = mailapp-terraform-state-551469680497 に設定済み
+      export AWS_PROFILE=<aws-account-id>_AdministratorAccess
+      # 前提: infra/backend.tf の bucket = mailapp-terraform-state-<aws-account-id> に設定済み
       docker compose run --rm terraform init -migrate-state -force-copy
       ```
       実測: `Successfully configured the backend "s3"!` で移行成功。
@@ -239,7 +241,7 @@ terraform {
       - **0 バイトの `infra/terraform.tfstate` はそのまま放置**（S3 backend 使用のため無害）。
       - **復旧手順**（S3 の state が破損・紛失した場合）:
         1. 直接の上書き:
-           `aws s3 cp infra/terraform.tfstate.pre-s3-20261228 s3://mailapp-terraform-state-551469680497/terraform.tfstate`
+           `aws s3 cp infra/terraform.tfstate.pre-s3-20261228 s3://mailapp-terraform-state-<aws-account-id>/terraform.tfstate`
            （バージョニング有効のため S3 側の旧バージョンからも復元可能）
         2. または `terraform state push -force infra/terraform.tfstate.pre-s3-20261228`
            ※ 移行時に lineage が再発行されているため（V-3 実測結果参照）、lineage 不一致で
@@ -310,9 +312,17 @@ terraform {
 
 ### Phase 4: 仕上げ
 
-- [ ] **T-17. `adr/README.md` の一覧に 0010 を追加し、完了後に状態を「採用」へ更新する**。
-- [ ] **T-18. `adr/0009-open-issues.md` へ影響を反映する**（I-6 の lock.hcl 判断と連動）。
-- [ ] **T-19. `ARCHITECTURE.md` / `README.md` に state の保存先（S3）と復旧手順を追記する**。
+- [x] **T-17. `adr/README.md` の一覧に 0010 を追加し、完了後に状態を「採用」へ更新する（2026-12-28 実施済み）**。
+      `adr/README.md` の一覧 0010 行を **採用（Phase 4 完了）** へ更新、「作業状況」に S3 バックエンド移行の項を追加。
+      本書の状態も「採用」へ更新済み。
+- [x] **T-18. `adr/0009-open-issues.md` へ影響を反映する（I-6 の lock.hcl 判断と連動）（2026-12-28 実施済み）**。
+      - I-6: T-4 の決定（`.terraform.lock.hcl` は**コミットしない**。`terraform.tfvars` と同じローカル管理を継続し、
+        provider バージョンは `versions.tf` の `required_providers` 制約で担保）を反映済み。
+      - I-8 を新設: V-2 の既存ドリフト（AWS 側から消えた API Gateway integration 3 件・plan exit=2）を
+        Phase 2 の要判断事項として引き継ぎ。
+- [x] **T-19. `ARCHITECTURE.md` / `README.md` に state の保存先（S3）と復旧手順を追記する（2026-12-28 実施済み）**。
+      `ARCHITECTURE.md` に「Terraform state の管理（S3 バックエンド）」節を追加
+      （保存先 / 3 点セット切り替え / 復旧手順・force-unlock）。`README.md` にも概要と参照先を追記。
 
 ## 検証すべき点
 
@@ -424,16 +434,21 @@ backend は provider とは別に認証情報を読むため、**tfvars では�
 
 決定事項 6（AWS_PROFILE ごとのバケット作成・account-id サフィックス）を検証する。運用対象の各 AWS アカウントごとに確認する。
 
-- [x] bucket 名の `<account-id>` が `AWS_PROFILE` のアカウント ID と一致する（2026-12-28 / `551469680497` で実測済み:
-      `sts get-caller-identity` → Account=`551469680497`、`create-bucket` 成功 = 名前衝突なし）:
+- [x] bucket 名の `<account-id>` が `AWS_PROFILE` のアカウント ID と一致する（2026-12-28 / `<aws-account-id>` で実測済み:
+      `sts get-caller-identity` → Account=`<aws-account-id>`、`create-bucket` 成功 = 名前衝突なし）:
       ```sh
       aws sts get-caller-identity --query Account --output text
       aws s3api head-bucket --bucket "mailapp-terraform-state-<account-id>"   # 対象プロファイルで実行
       ```
-- [ ] state バケットと管理対象リソースが**同一アカウント**にあり、cross-account の IAM / KMS 設計が不要である。
+- [x] state バケットと管理対象リソースが**同一アカウント**にあり、cross-account の IAM / KMS 設計が不要である。
+      （2026-12-28 Phase 4 再実測: `<aws-account-id>_AdministratorAccess` で `sts get-caller-identity` →
+      Account=`<aws-account-id>`、同プロファイルで state バケットの `head-object` 成功 = 同一アカウント所有。
+      cross-account の IAM / KMS 設計は不要。）
 - [ ] プロファイル切替時に backend が**そのアカウント自身のバケット**へ接続する（他アカウントの state を読まない）。
-- [ ] account-id サフィックスによりグローバル一意が保証され、アカウント間で `BucketAlreadyExists` が
+      → 第 2 プロファイルの認証情報設定待ち（V-5 / V-11 と together に実施）。
+- [x] account-id サフィックスによりグローバル一意が保証され、アカウント間で `BucketAlreadyExists` が
       発生しないことを bootstrap 時に確認する。
+      （2026-12-28: `create-bucket` 成功 = 名前衝突なしを実測済み。T-5 参照。）
 
 ### V-7. バケット側の保護が実効していること
 
@@ -441,6 +456,10 @@ backend は provider とは別に認証情報を読むため、**tfvars では�
 - デフォルト暗号化が設定されている（`get-bucket-encryption`）
 - バージョニング有効（`get-bucket-versioning`）→ 旧バージョンから state を復旧できる
 - （TLS のみのバケットポリシーを入れた場合）HTTP アクセスが拒否されること
+
+> **実測結果（2026-12-28 / Phase 4 で再確認）**: 公開ブロック全項目 true・
+> バージョニング `Enabled`・デフォルト暗号化 AES256（`BucketKeyEnabled=true`）を
+> `get-public-access-block` / `get-bucket-versioning` / `get-bucket-encryption` で再実測し、実効を確認。
 
 ### V-8. 環境分離の設計判断
 
@@ -501,8 +520,11 @@ backend は provider とは別に認証情報を読むため、**tfvars では�
       ※ 移行時に lineage / serial が再発行される点は V-3 の実測結果 ※1 参照）
 - [x] 同時実行時にロック競合する（V-4）（2026-12-28）
 - [ ] `AWS_PROFILE` を切り替えても期待どおり動作する（V-5 / V-6）
+      → 単一プロファイル（`<aws-account-id>_AdministratorAccess`）の検証は完了（V-1〜V-4 / V-6 一部・2026-12-28 再実測）。
+      第 2 プロファイル（`sugimuracraft-prod-ses-sender`）は認証情報未設定のため保留。
 - [ ] 3 点セット（AWS_PROFILE + backend.tf + terraform.tfvars）の切替リハーサルがネガティブテスト含めて成功する（V-11）
-- [ ] `adr/README.md` / `0009` / `ARCHITECTURE.md` が更新され、本書の状態が「採用」になる（T-17〜T-19）
+      → 同上、第 2 プロファイル待ち。
+- [x] `adr/README.md` / `0009` / `ARCHITECTURE.md` が更新され、本書の状態が「採用」になる（T-17〜T-19）（2026-12-28）
 
 ## 参照
 

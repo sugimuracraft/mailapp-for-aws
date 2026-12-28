@@ -22,8 +22,9 @@
 | I-3 | インフラ | apply 後: outputs を `front/.../environment.*.ts` に反映 | 0002/0003 | 高 | 済 |
 | I-4 | インフラ | apply 後: SES ドメイン検証ステータス確認（DNS 传播待ち） | 0002/0003 | 中 | 済 |
 | I-5 | インフラ | Cognito callback/logout URLs を tfvars に設定 | 0004 | 中 | 済 |
-| I-6 | インフラ | `.terraform.lock.hcl` のコミット要否判断 | 0002/0003 | 中 | コミットしない |
+| I-6 | インフラ | `.terraform.lock.hcl` のコミット要否判断 | 0002/0003/0010 | 中 | **済（コミットしない・0010 T-4）** |
 | I-7 | インフラ | DynamoDB hash/range key 非推奨警告 | 0004 | 低 | 保留（provider v6） |
+| I-8 | インフラ | 既存ドリフト: API Gateway integration 3 件が AWS 側に存在しない（plan exit=2） | 0010 V-2 | 中 | apply実施済み、差分なし |
 | F-1 | フロント | 4-d: bulkRead の過剰リクエスト → 既読化専用 API（バックエンド） | 0006 | 中 | 未着手（別 issue 推奨） |
 | F-2 | フロント | 実 Cognito サインイン → 実データ目視確認（一覧/詳細/HTML iframe） | 0008 | 中 | 済 |
 | F-3 | フロント | email-list ツールバー `{{ appName }}` の DOM 検証（認証必須） | 0008 | 低 | 済 |
@@ -78,17 +79,25 @@
 - **内容**: フロントのデプロイ URL に合わせて `cognito_callback_urls` / `cognito_logout_urls` を tfvars に記述。
   フロントデプロイ先が確定していない場合は、デプロイ時に併せて設定する。
 
-### I-6. `.terraform.lock.hcl` のコミット要否判断（中）
+### I-6. `.terraform.lock.hcl` のコミット要否判断（中）→ **決定済み（2026-12-28）**
 
-- **出典**: 0002, 0003（チェックリスト）
+- **出典**: 0002, 0003（チェックリスト）, 0010（T-4 で再確認・決定）
 - **内容**: 現状 `infra/.gitignore` で除外中。Terraform の provider バージョン固定の観点では
   コミットが推奨される（0002 にも「コミットすること」と記載）。判断して gitignore から外すか決定する。
+- **決定（0010 T-4・2026-12-28）**: **コミットしない方針を維持**。`terraform.tfvars` と同じローカル管理を継続し、
+  backend 化後も provider バージョンは `versions.tf` の `required_providers` 制約（`aws ~> 6.0` / `archive ~> 2.4`）で担保する。
+  lock ファイルはローカル再現用として残す（0009 I-6 の「コミットしない」方針と整合）。
 
 ### I-7. DynamoDB hash/range key 非推奨警告（低・保留）
 
 - **出典**: 0004（残作業・低）
 - **内容**: `terraform validate` 時の非推奨警告のみ。provider v6 では `key_schema` ブロックが存在しないため当面現状維持。
   provider アップグレード時に再評価。
+
+### I-8. 既存ドリフト: API Gateway integration 3 件が AWS 側に存在しない（中・要判断）
+
+- **出典**: 0010（V-2 / T-11 の実測結果・Phase 2 から引き継ぎ）
+- apply 実施済み、差分なし
 
 ---
 

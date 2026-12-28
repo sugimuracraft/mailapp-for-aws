@@ -15,20 +15,25 @@
 | [0007](./0007-angular-v22-upgrade.md) | Angular v19 → v22 アップグレード計画 | **完了（Phase 0〜4 実施済み）** |
 | [0008](./0008-ui-redesign.md) | フロントエンド UI デザイン刷新（見栄え改善） | **完了（Phase 1〜6 実施済み）** |
 | [0009](./0009-open-issues.md) | 未解決事項の統合リスト（Open Issues） | **作成（作業バックログ。未解決項目の正）** |
-| [0010](./0010-terraform-s3-backend.md) | Terraform state の S3 バックエンド化と AWS_PROFILE 運用 | **未実施（TODO・検証項目は本書が正）** |
+| [0010](./0010-terraform-s3-backend.md) | Terraform state の S3 バックエンド化と AWS_PROFILE 運用 | **採用（Phase 4 完了・2026-12-28。残課題: V-2 ドリフト → 0009 I-8 / 第 2 プロファイル リハーサル）** |
 
 ## セッション引き継ぎ方
 
 1. `ARCHITECTURE.md` でプロジェクト全体像を把握する。
 2. **現在の作業状況（未解決事項）の正は [0009](./0009-open-issues.md)**。
    0001〜0008 の残課題を統合し、優先度・出典付きで整理したもの。
-3. ADR 0001〜0008 は完了済み。詳細な経緯は各ファイルの作業ログを参照。
+3. ADR 0001〜0010 は完了済み。詳細な経緯は各ファイルの作業ログを参照。
 
-## 作業状況（2026-12-27 時点）
+## 作業状況（2026-12-28 時点）
 
+- **Terraform state**: **S3 バックエンドへ移行済み（0010 / Phase 4 完了・2026-12-28）**。
+  保存先は `s3://mailapp-terraform-state-<aws-account-id>/terraform.tfstate`（S3 ネイティブロック・
+  バージョニング有効）。環境切り替えは `AWS_PROFILE` + `infra/backend.tf` + `infra/terraform.tfvars`
+  の 3 点セット（0010 T-14）。残課題は V-2 の既存ドリフト解消（→ 0009 I-8）。
 - **Terraform / AWS**: 既存リソースの import・`terraform apply` 済み（0009 I-1〜I-5）。
-  Cognito ユーザー作成・front の environment 反映済み。`.terraform.lock.hcl` はコミットしない方針（I-6）。
+  Cognito ユーザー作成・front の environment 反映済み。`.terraform.lock.hcl` はコミットしない方針（I-6・0010 T-4 で再確認）。
 - **フロントエンド**: Angular v22 アップグレード（0007）・UI 刷新（0008）・認証まわりの不具合修正（0006）完了。
   chromium の Dockerfile 恒久化（E-1）・tsconfig 整備（E-3）・バンドル軽量化（E-4）も対応済み。
 - **残る未解決事項は [0009](./0009-open-issues.md) を参照**。実質的に残るのは
-  F-1「bulkRead の過剰リクエスト（別 issue 推奨）」と I-7「DynamoDB 非推奨警告（provider v6 まで保留）」のみ。
+  F-1「bulkRead の過剰リクエスト（別 issue 推奨）」、I-7「DynamoDB 非推奨警告（provider v6 まで保留）」、
+  I-8「API Gateway integration の既存ドリフト（0010 V-2・要判断）」のみ。

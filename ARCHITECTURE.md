@@ -90,6 +90,31 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete)
 - 詳細な手順は `misc/0001-init/setup.md`（S3 バケット、DynamoDB、IAM、Lambda、SNS、SES ドメイン検証・受信ルールまで記載）
 - `misc/0001-init/v1.js` は初版の Lambda 実装（ハードコード版）。`lambda-functions/handle-receive-ses-mail.mjs` が環境変数化された発展版
 
+## Terraform state の管理（S3 バックエンド）
+
+Terraform によるインフラ管理（`infra/`）の state は **S3 バックエンド**で管理する（ADR 0010・2026-12-28 移行済み）。
+
+- **保存先**: `s3://mailapp-terraform-state-<account-id>/terraform.tfstate`
+- **ロック**: S3 ネイティブロック（`use_lockfile = true`）。DynamoDB ロックテーブルは不要。
+  ロック残留時は `terraform force-unlock <LOCK_ID>`（LOCK_ID はエラーメッセージに記載）
+- **保護**: バージョニング有効（旧バージョンから復旧可能）/ 公開ブロック全項目 true /
+  デフォルト暗号化 SSE-S3（AES256）/ TLS のみバケットポリシー
+- **backend 設定**: `infra/backend.tf`（サンプル `infra/backend.tf.example` からコピー・gitignore 済み）。
+  state バケット自体は Terraform 管理外（bootstrap）で作成する
+- **環境切り替え**: `AWS_PROFILE` + `infra/backend.tf` + `infra/terraform.tfvars` の **3 点セット**で行う
+  （手順は ADR 0010 T-14。片方だけの切替は誤アカウント操作または init 失敗の原因になる）
+
+### state の復旧手順（S3 の state が破損・紛失した場合）
+
+1. 手動退避バックアップ `infra/terraform.tfstate.pre-s3-20261228`（gitignore 済み）から直接戻す:
+   ```sh
+   aws s3 cp infra/terraform.tfstate.pre-s3-20261228 \
+     s3://mailapp-terraform-state-<aws-account-id>/terraform.tfstate
+   ```
+   （バージョニング有効のため S3 側の旧バージョンからも復元可能）
+2. または `terraform state push -force infra/terraform.tfstate.pre-s3-20261228`
+   ※ 移行時に lineage が再発行されているため **`-force` が必須**。push 前に state の内容照合を行うこと。
+
 ## 既知の留意点
 
 - `front/core/misc/account.md` に平文のアカウント情報が残っている（`.gitignore` は `.DS_Store` のみ）
