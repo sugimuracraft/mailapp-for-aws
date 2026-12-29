@@ -279,6 +279,7 @@ manifest 例（ページに記載する）:
 | 通知リトライキュー | Slack 送信失敗時の SQS + DLQ による再試行（現状はログのみ） |
 | 会話ピッカー | トークン検証後に `conversations.list` でチャンネル / DM を一覧し、手動 ID 入力を不要にする |
 | その他の設定セクション | 通知 ON/OFF・ダイジェスト頻度・プロフィール等（D-4 のネスト構造で拡張可能） |
+| API レスポンス契約の近代化（エンベロープ） | 現行の `{statusCode, body}` エンベロープは旧デプロイ（マッピングテンプレート）時代の遺物で、フロントの `JSON.parse(response.body)` 互換のために Lambda 側で再実装している（「Phase 2 実装後の修正」参照）。AWS_PROXY 標準セマンティクス（HTTP ステータス / ボディをそのまま使い、フロントはレスポンスを直接利用する）への移行の方が簡潔になるため、**既存の慣習に合わせるだけでなくより良い方法があればそちらを優先してよい**。判断は実施時点で行う |
 
 ## TODO リスト
 
@@ -298,25 +299,106 @@ manifest 例（ページに記載する）:
 
 ### Phase 2: Slack 連携のバックエンド（infra + Lambda）
 
-- [ ] **T-5. `infra/dynamodb.tf`**: `aws_dynamodb_table.settings` を追加（D-4: PK=`user`、PAY_PER_REQUEST、PITR、tags）。
+- [x] **T-5. `infra/dynamodb.tf`**: `aws_dynamodb_table.settings` を追加（D-4: PK=`user`、PAY_PER_REQUEST、PITR、tags）。
       `infra/variables.tf` に `dynamodb_settings_table_name`（任意・既定 `${var.project_name}-settings`）を追加。
-- [ ] **T-6. `lambda-functions/api/settings/slack.mjs`**: GET / PUT / DELETE / test の httpMethod ルーティング（D-5）。
+      （2026-12-30 実施済み。実テーブル名: `SaintSouthMailService-settings`）
+- [x] **T-6. `lambda-functions/api/settings/slack.mjs`**: GET / PUT / DELETE / test の httpMethod ルーティング（D-5）。
       - PUT: `auth.test` 検証 → 保存。GET: マスク + 状態返却。DELETE: item 削除。test: テストメッセージ送信。
       - Slack API は Node.js 20 組み込み `fetch` で呼ぶ（追加依存なし・AWS SDK v3 と同じ「runtime 組み込み」方針）。
       - タイムアウトは AbortController（~5 秒）。
-- [ ] **T-7. `infra/lambda.tf`**: `module.api_settings_slack`（`${var.project_name}-SettingsSlack`、
+      （2026-12-30 実施済み。ルーティングは `event.resourcePath`（ステージ名なし）+ `httpMethod` で判定）
+- [x] **T-7. `infra/lambda.tf`**: `module.api_settings_slack`（`${var.project_name}-SettingsSlack`、
       role=`aws_iam_role.api_lambda`）を追加。`common_environment` に `DYNAMODB_SETTINGS_TABLE_NAME` /
       `WEB_APP_URL` を追加。`aws_lambda_permission.api_gateway` の for_each に settings_slack を追加。
-- [ ] **T-8. `infra/apigateway.tf`**: `settings` / `slack` / `test` リソース + `api_methods` local に 4 メソッド追加
+      （2026-12-30 実施済み）
+- [x] **T-8. `infra/apigateway.tf`**: `settings` / `slack` / `test` リソース + `api_methods` local に 4 メソッド追加
       （すべて settings_slack の invoke_arn へ）。**`request_parameters` をメソッド別マップへリファクタ**（⚠️ D-5）。
       CORS の `cors_resources` / `cors_allow_methods` に settings 系を追加（`'GET,PUT,DELETE,POST,OPTIONS'`）。
-- [ ] **T-9. `infra/iam.tf`**: `api_lambda` ポリシーに settings テーブルの Get/Put/Delete を追加。
+      （2026-12-30 実施済み。**追加の実装判断**: `aws_api_gateway_deployment.this` の
+      `ignore_changes = [triggers]`（import 直後の再作成回避の暫定措置）を削除した。
+      これだと新メソッド追加時にデプロイが更新されずステージへ反映されないことを実測で確認したため。
+      削除後、新デプロイ → ステージ切替 → 旧デプロイ削除が正常に完了し、
+      `/settings/slack` は 401（Authorizer 経由）・OPTIONS プリフライトは CORS ヘッダ付き 200 を返すことを確認済み）
+- [x] **T-9. `infra/iam.tf`**: `api_lambda` ポリシーに settings テーブルの Get/Put/Delete を追加。
       `handle_receive_ses_mail` ポリシーに settings テーブルの `dynamodb:GetItem` を追加。
-- [ ] **T-10. `handle-receive-ses-mail/index.mjs` に通知送信を追加**（D-3 / D-6）:
+      （2026-12-30 実施済み）
+- [x] **T-10. `handle-receive-ses-mail/index.mjs` に通知送信を追加**（D-3 / D-6）:
       `moveToUsers()` の Put 成功後 → settings GetItem → 有効なら送信。
       try/catch + タイムアウトで**例外を投げない**こと（SNS 再試行 → メール処理重複の防止）。
-- [ ] **T-11. `terraform plan` / `apply`**: ADR-0010 の 3 点セット運用（AWS_PROFILE + backend.tf + terraform.tfvars）に従う。
+      （2026-12-30 実施済み。**追加の安全策**: tfvars の `lambda_timeout_ses = 3`（秒）が短いため、
+      `context.getRemainingTimeInMillis()` から残り時間バジェットを算出し（末尾 1 秒予約・上限 5 秒）、
+      不足時は通知をスキップする。Lambda 自体のタイムアウト → SNS 再試行 → メール処理重複を構造的に防止）
+- [x] **T-11. `terraform plan` / `apply`**: ADR-0010 の 3 点セット運用（AWS_PROFILE + backend.tf + terraform.tfvars）に従う。
       plan 差分が**追加のみ**（既存リソースの変更・destroy なし）であることを確認してから apply。
+      （2026-12-30 実施済み。plan: **23 add / 6 change / 0 destroy** → apply 成功。
+      6 change はいずれも T-7 / T-9 が明示的に修正対象とするリソースの in-place 更新
+      （Lambda 4 関数の環境変数追加・IAM ポリシー 2 件の statement 追加）で、意図しない変更はなし。
+      デプロイ反映用の再 apply は 1 add / 1 change / 1 destroy（新デプロイ → ステージ切替 → 旧デプロイ削除）。
+      最終 plan は exit=0（差分ゼロ）。
+
+#### Phase 2 実装後の修正（2026-12-30）: APIGW イベント形式の不一致による 502
+
+T-8 で `aws_api_gateway_deployment.this` の `ignore_changes = [triggers]` を削除して新デプロイへ
+切り替えたところ、既存の `GET /emails` が **502 Bad Gateway** になった（CloudWatch Logs で
+`list.mjs:14` の `event.context.email` → `TypeError: Cannot read properties of undefined` を実測）。
+
+**原因**: 旧デプロイ（スナップショット）はマッピングテンプレート付きの非プロキシ統合で、
+カスタムイベント形式（`event.context.email` / `event.params.path.*` / `event.params.querystring.*`）
+を生成していた。Terraform 管理の構成は **AWS_PROXY** のままで、`ignore_changes` により
+ステージが旧スナップショットを供給し続けていたため表面化していなかった。
+T-8 のデプロイ切り替えで AWS_PROXY の実際のイベント形式が適用され、コードが旧形式を
+読んでいたため壊れた（ADR-0010 V-2 の「AWS 側に integration が存在しないドリフト」とも整合する）。
+
+**修正**: `list.mjs` / `retrieve.mjs` / `delete.mjs` / `slack.mjs` の 4 Lambda を AWS_PROXY の
+イベント形式に対応させた（旧形式は後方互換のフォールバックとして残す）:
+
+| 旧（マッピングテンプレート形式） | 新（AWS_PROXY 形式） |
+|---|---|
+| `event.context.email` | `event.requestContext.authorizer.claims.email`（または `.authorizer.email`・`event.context.email` の順にフォールバック） |
+| `event.params.path.messageId` | `event.pathParameters.messageId` |
+| `event.params.querystring.k` | `event.queryStringParameters.k` |
+
+合成イベントでの直接 invoke により 200 + DynamoDB Query 成功を確認済み。
+
+**追修正（同日）: 実レスポンスの CORS ヘッダ欠如**: 上記修正後、ブラウザで **CORS エラー** が発生。
+原因は実メソッド（OPTIONS 以外）のレスポンスに `Access-Control-Allow-Origin` が付いていなかったこと。
+旧デプロイのスナップショットには CORS ヘッダ付きのメソッド / 統合レスポンス設定があったが、
+Terraform 管理下にはなく（ドリフト）、新デプロイで失われた。401 等のゲートウェイレスポンスには
+元々 CORS ヘッダ（`*`）があったため、エラー時だけ CORS が通る状態だった。
+
+**修正**: 実メソッドの CORS は Lambda 側で付与する方式に変更した（AWS_PROXY の `headers` 出力は
+APIGW が透過的に転送する）。`common_environment` に `CORS_ALLOW_ORIGIN = var.cors_allow_origin` を追加し、
+`list.mjs` / `retrieve.mjs` / `delete.mjs` / `slack.mjs` の全レスポンスに
+`Access-Control-Allow-Origin: <cors_allow_origin>` を含める（未設定時はヘッダなし）。
+OPTIONS プリフライトは従来どおり APIGW（MOCK 統合）が処理。
+直接 invoke で `headers` 付き 200 を確認済み。
+
+**追修正2（同日）: `{statusCode, body}` エンベロープの復元**: CORS 解消後、フロントで
+`SyntaxError: "undefined" is not valid JSON`（`JSON.parse(responseData.body)` の `body` が undefined）。
+原因は旧デプロイでは Lambda の戻り値 `{statusCode, body}` 自体が HTTP レスポンスボディとして
+返っていた（マッピングテンプレート）のに対し、AWS_PROXY では `body` が直接 HTTP ボディになるため、
+フロントの `JSON.parse(response.body)` が読めなくなったこと。
+
+**修正**: 4 Lambda のレスポンスで、HTTP ボディ内に旧契約のエンベロープ
+`{statusCode, body: JSON.stringify(payload)}` を入れ直す方式とした（`envelope()` ヘルパー）。
+あわせて `Content-Type: application/json` を明示（Angular HttpClient はこの Content-Type のとき
+のみボディを自動パースする）。フロント側の変更は不要で、ドキュメント化された API 契約
+（`{ statusCode, body: JSON.stringify(...) }` + `JSON.parse(response.body)`）を維持できる。
+直接 invoke で `body: "{\"statusCode\":200,\"body\":\"{...}\"}"` の二重エンベロープを確認済み。
+
+**将来の選択肢**: AWS_PROXY の標準セマンティクス（HTTP ステータス/ボディをそのまま使う）へ
+寄せる場合は、フロントの `JSON.parse(response.body)` を直接レスポンス利用に変更する方が簡潔
+（Phase 3 の SettingsService は現契約に合わせた）。判断は D-8（今後の課題）で再検討する。
+
+**追修正3（同日）: retrieve / delete の not-found ガード**: 存在しない messageId で
+`retrieveEmail()` が `undefined` を返り、後続の `email.user !== user` 判定が TypeError（→ 502）
+になる既存不具合があった（旧デプロイ時代から潜在）。`if (!email)` のガードを追加し、
+`Email not found.` エラーを返すよう修正した（直接 invoke で確認済み）。
+
+**教訓**: D-5 の「`event.context.email` からユーザーを特定する」は旧デプロイ前提の記述であり、
+AWS_PROXY + Cognito Authorizer 構成では `requestContext.authorizer` 配下を参照すること。
+また、CORS は「OPTIONS プリフライト」だけでなく「実レスポンスの ACAO ヘッダ」の両方が必要。
+今後、デプロイの再作成を伴う変更では既存 API の E2E 確認（ブラウザ込み）を必ず実施する。
 
 ### Phase 3: 設定画面 UI（フロント）
 

@@ -176,6 +176,16 @@ variable "dynamodb_table_name" {
   default     = null
 }
 
+variable "dynamodb_settings_table_name" {
+  description = <<-EOT
+    個人設定（Slack 通知連携など）用 DynamoDB テーブル名。
+    mail テーブルとは別テーブルにする（ADR-0011 D-4: メール一覧の Query 結果への混入防止）。
+    未指定時は <project_name>-settings が使われる。
+  EOT
+  type        = string
+  default     = null
+}
+
 variable "route53_zone_name" {
   description = <<-EOT
     DNS レコードを自動投入する Route53 ホストゾーン名（例: example.com）。

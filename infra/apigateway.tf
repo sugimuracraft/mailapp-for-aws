@@ -36,27 +36,82 @@ resource "aws_api_gateway_resource" "email_by_id" {
   path_part   = "{messageId}"
 }
 
+# 個人設定（ADR-0011 D-5）: /settings/slack + /settings/slack/test
+resource "aws_api_gateway_resource" "settings" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_rest_api.this.root_resource_id
+  path_part   = "settings"
+}
+
+resource "aws_api_gateway_resource" "slack" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_resource.settings.id
+  path_part   = "slack"
+}
+
+resource "aws_api_gateway_resource" "slack_test" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_resource.slack.id
+  path_part   = "test"
+}
+
 # ---------------------------------------------------------------------------
 # メソッド / 統合定義
 # ---------------------------------------------------------------------------
 
 locals {
-  # Authorizer を通すメソッド定義
+  # Authorizer を通すメソッド定義。
+  # request_parameters はメソッドごとにマップで持つ（ADR-0011 D-5 / T-8:
+  # 旧実装の each.key == "list" 三項演算子分岐だと新メソッドに
+  # method.request.path.messageId = true が誤適用され 400 になる）。
   api_methods = {
     list = {
       resource_id = aws_api_gateway_resource.emails.id
       http_method = "GET"
       lambda      = module.api_list_emails.invoke_arn
+      request_parameters = {
+        "method.request.querystring.k" = false
+      }
     }
     retrieve = {
       resource_id = aws_api_gateway_resource.email_by_id.id
       http_method = "GET"
       lambda      = module.api_retrieve_email.invoke_arn
+      request_parameters = {
+        "method.request.path.messageId" = true
+      }
     }
     delete = {
       resource_id = aws_api_gateway_resource.email_by_id.id
       http_method = "DELETE"
       lambda      = module.api_delete_email.invoke_arn
+      request_parameters = {
+        "method.request.path.messageId" = true
+      }
+    }
+    settings_slack_get = {
+      resource_id        = aws_api_gateway_resource.slack.id
+      http_method        = "GET"
+      lambda             = module.api_settings_slack.invoke_arn
+      request_parameters = {}
+    }
+    settings_slack_put = {
+      resource_id        = aws_api_gateway_resource.slack.id
+      http_method        = "PUT"
+      lambda             = module.api_settings_slack.invoke_arn
+      request_parameters = {}
+    }
+    settings_slack_delete = {
+      resource_id        = aws_api_gateway_resource.slack.id
+      http_method        = "DELETE"
+      lambda             = module.api_settings_slack.invoke_arn
+      request_parameters = {}
+    }
+    settings_slack_test = {
+      resource_id        = aws_api_gateway_resource.slack_test.id
+      http_method        = "POST"
+      lambda             = module.api_settings_slack.invoke_arn
+      request_parameters = {}
     }
   }
 }
@@ -70,11 +125,7 @@ resource "aws_api_gateway_method" "this" {
   authorization = "COGNITO_USER_POOLS"
   authorizer_id = aws_api_gateway_authorizer.cognito.id
 
-  request_parameters = each.key == "list" ? {
-    "method.request.querystring.k" = false
-    } : {
-    "method.request.path.messageId" = true
-  }
+  request_parameters = each.value.request_parameters
 }
 
 resource "aws_api_gateway_integration" "this" {
@@ -88,11 +139,11 @@ resource "aws_api_gateway_integration" "this" {
   uri                     = each.value.lambda
 
   # 既存リソースとの差分を最小化（AWS_PROXY のデフォルト値と一致）
-  cache_key_parameters    = []
-  content_handling        = "CONVERT_TO_TEXT"
-  passthrough_behavior    = "WHEN_NO_TEMPLATES"
-  request_parameters      = {}
-  
+  cache_key_parameters = []
+  content_handling     = "CONVERT_TO_TEXT"
+  passthrough_behavior = "WHEN_NO_TEMPLATES"
+  request_parameters   = {}
+
   # 既存の credentials を保持（AWS_PROXY では不要だが、削除すると再作成される）
   lifecycle {
     ignore_changes = [credentials, request_templates]
@@ -105,13 +156,29 @@ resource "aws_api_gateway_integration" "this" {
 
 locals {
   cors_resources = {
-    emails      = aws_api_gateway_resource.emails.id
-    email_by_id = aws_api_gateway_resource.email_by_id.id
+    emails         = aws_api_gateway_resource.emails.id
+    email_by_id    = aws_api_gateway_resource.email_by_id.id
+    settings_slack = aws_api_gateway_resource.slack.id
+    slack_test     = aws_api_gateway_resource.slack_test.id
   }
 
   cors_allow_methods = {
-    emails      = "'GET,OPTIONS'"
-    email_by_id = "'GET,DELETE,OPTIONS'"
+    emails         = "'GET,OPTIONS'"
+    email_by_id    = "'GET,DELETE,OPTIONS'"
+    settings_slack = "'GET,PUT,DELETE,POST,OPTIONS'"
+    slack_test     = "'GET,PUT,DELETE,POST,OPTIONS'"
+  }
+
+  # OPTIONS メソッドの request_parameters（メソッド別マップ。ADR-0011 T-8）。
+  cors_request_parameters = {
+    emails = {
+      "method.request.querystring.k" = false
+    }
+    email_by_id = {
+      "method.request.path.messageId" = true
+    }
+    settings_slack = {}
+    slack_test     = {}
   }
 }
 
@@ -123,11 +190,7 @@ resource "aws_api_gateway_method" "options" {
   http_method   = "OPTIONS"
   authorization = "NONE"
 
-  request_parameters = each.key == "emails" ? {
-    "method.request.querystring.k" = false
-    } : {
-    "method.request.path.messageId" = true
-  }
+  request_parameters = local.cors_request_parameters[each.key]
 }
 
 resource "aws_api_gateway_integration" "options" {
@@ -199,8 +262,11 @@ resource "aws_api_gateway_deployment" "this" {
 
   lifecycle {
     create_before_destroy = true
-    # import 直後は triggers がknown after apply になるため、再作成を避ける
-    ignore_changes = [triggers]
+    # NOTE: 以前は import 直後の triggers（known after apply）による再作成を避けるため
+    #   ignore_changes = [triggers] を置いていたが、すると新メソッド追加時に
+    #   デプロイが更新されずステージに反映されない（ADR-0011 T-8 で実際に発生）。
+    #   import は完了済みなので ignore_changes を外し、メソッド / 統合の変化を
+    #   デプロイに反映する（triggers のコメントの本来の意図）ようにした。
   }
 }
 

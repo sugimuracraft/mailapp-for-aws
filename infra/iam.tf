@@ -73,6 +73,14 @@ data "aws_iam_policy_document" "handle_receive_ses_mail" {
     actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"]
     resources = [aws_dynamodb_table.mail.arn]
   }
+
+  # 個人設定（Slack 通知）の読み取り。新規メール受信時の通知判定に使用（ADR-0011 D-5）。
+  statement {
+    sid       = "SettingsTableRead"
+    effect    = "Allow"
+    actions   = ["dynamodb:GetItem"]
+    resources = [aws_dynamodb_table.settings.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "handle_receive_ses_mail" {
@@ -93,6 +101,16 @@ data "aws_iam_policy_document" "api_lambda" {
     resources = [
       aws_dynamodb_table.mail.arn,
       "${aws_dynamodb_table.mail.arn}/index/*",
+    ]
+  }
+
+  # 個人設定（Slack 通知）テーブル。SettingsSlack Lambda の CRUD に使用（ADR-0011 D-5）。
+  statement {
+    sid     = "SettingsTableReadWrite"
+    effect  = "Allow"
+    actions = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [
+      aws_dynamodb_table.settings.arn,
     ]
   }
 

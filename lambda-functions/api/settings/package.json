@@ -1,0 +1,7 @@
+{
+  "name": "example-mail-api-settings",
+  "version": "1.0.0",
+  "description": "個人設定 API Lambda 関数 (AWS SDK v3 / fetch は Lambda ランタイム組み込みのため依存関係を持たない)",
+  "private": true,
+  "type": "module"
+}
