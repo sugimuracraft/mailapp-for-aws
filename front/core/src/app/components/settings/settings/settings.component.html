@@ -7,8 +7,113 @@
     <span class="sub-toolbar__title">設定</span>
   </mat-toolbar>
 
-  <!-- 本文: Phase 3 で Slack 通知セクションを実装予定（T-13） -->
   <div class="sub-body">
-    <p>準備中...</p>
+    <!-- Slack 通知セクション（ADR-0011 T-13）。セクション追加可能な構成。 -->
+    <mat-card class="settings-card" appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>
+          <h2>Slack 通知</h2>
+        </mat-card-title>
+        <button mat-button color="primary" type="button" class="settings-card__manual" (click)="toSlackManual()">
+          <mat-icon aria-hidden="true">menu_book</mat-icon>
+          マニュアル
+        </button>
+      </mat-card-header>
+      <mat-card-content>
+        <p class="settings-card__description">
+          新規メール受信時に Slack へ通知します。ワークスペースでアプリを作成し、
+          Bot Token（<code>xoxb-...</code>）と送信先を登録してください。
+        </p>
+
+        @if (!loaded) {
+          <p class="settings-card__status">読み込み中...</p>
+        } @else if (slackSettings?.configured) {
+          <!-- 連携済み: 状態表示（トークンはマスクのみ。完全なトークンは取得できない） -->
+          <div class="slack-status">
+            <h3 class="slack-status__heading">
+              <mat-icon aria-hidden="true" class="slack-status__icon">check_circle</mat-icon>
+              連携済み
+            </h3>
+            <dl class="slack-status__list">
+              <div class="slack-status__row">
+                <dt>ワークスペース</dt>
+                <dd>{{ slackSettings.teamName }}</dd>
+              </div>
+              <div class="slack-status__row">
+                <dt>送信先</dt>
+                <dd>{{ destinationTypeLabel(slackSettings.destinationType) }}（{{ slackSettings.destinationId }}）</dd>
+              </div>
+              <div class="slack-status__row">
+                <dt>Bot Token</dt>
+                <dd><code>{{ slackSettings.botToken }}</code>（マスク済み）</dd>
+              </div>
+              <div class="slack-status__row">
+                <dt>更新日時</dt>
+                <dd>{{ slackSettings.updatedAt }}</dd>
+              </div>
+            </dl>
+          </div>
+
+          @if (confirmingDelete) {
+            <!-- 連携解除の確認（インライン。MatDialog は導入しない） -->
+            <div class="slack-confirm">
+              <p>連携を解除しますか？新規メールの Slack 通知は停止されます。</p>
+              <div class="slack-confirm__actions">
+                <button mat-flat-button color="warn" type="button" [disabled]="deleting" (click)="deleteSlack()">
+                  {{ deleting ? '解除中...' : '解除する' }}
+                </button>
+                <button mat-button type="button" [disabled]="deleting" (click)="cancelDeleteSlack()">キャンセル</button>
+              </div>
+            </div>
+          } @else {
+            <div class="settings-actions">
+              <button mat-stroked-button color="warn" type="button" (click)="askDeleteSlack()">連携解除</button>
+            </div>
+          }
+        } @else {
+          <p class="settings-card__status">未連携です。下のフォームから連携を設定してください。</p>
+        }
+
+        <!-- 連携フォーム（reactive form）。保存時は auth.test でトークンを検証する（D-3）。 -->
+        <form [formGroup]="slackForm" (ngSubmit)="saveSlack()" class="slack-form">
+          <mat-form-field appearance="outline">
+            <mat-label>Bot User OAuth Token</mat-label>
+            <input matInput type="password" formControlName="botToken" autocomplete="off"
+                   placeholder="xoxb-..." />
+            @if (slackForm.get('botToken')?.hasError('required')) {
+              <mat-error>トークンを入力してください。</mat-error>
+            }
+          </mat-form-field>
+
+          <div class="slack-form__radios">
+            <span class="slack-form__label">送信先</span>
+            <mat-radio-group formControlName="destinationType" aria-label="送信先">
+              <mat-radio-button value="dm">DM（ダイレクトメッセージ）</mat-radio-button>
+              <mat-radio-button value="channel">チャンネル</mat-radio-button>
+            </mat-radio-group>
+          </div>
+
+          <mat-form-field appearance="outline">
+            <mat-label>送信先 ID</mat-label>
+            <input matInput formControlName="destinationId" autocomplete="off"
+                   [placeholder]="slackForm.get('destinationType')?.value === 'channel' ? 'C...' : 'U...'" />
+            @if (slackForm.get('destinationId')?.hasError('required')) {
+              <mat-error>送信先 ID を入力してください。</mat-error>
+            }
+          </mat-form-field>
+
+          <div class="settings-actions">
+            <button mat-flat-button color="primary" type="submit" [disabled]="slackForm.invalid || saving">
+              {{ saving ? '保存中...' : (slackSettings?.configured ? '更新を保存' : '保存') }}
+            </button>
+            @if (slackSettings?.configured) {
+              <button mat-stroked-button color="primary" type="button" [disabled]="testing" (click)="testSlack()">
+                {{ testing ? '送信中...' : 'テスト通知' }}
+              </button>
+            }
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
   </div>
 </div>

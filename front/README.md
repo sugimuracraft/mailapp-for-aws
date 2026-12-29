@@ -115,6 +115,23 @@ docker compose exec front npm start   # = ng serve --host 0.0.0.0
 
 ブラウザは `http://localhost:14200/` を開く。
 
+### テスト・ビルドはコンテナ内で完結させる（ホストに Node をインストールしない）
+
+karma + ChromeHeadless に必要な Chromium はイメージ内に恒久インストール済み
+（`docker/angular/Dockerfile`、`CHROME_BIN=/usr/bin/chromium`、ADR-0009 E-1）。
+`front/core/node_modules` もコンテナ（Linux）用バイナリ前提でインストールされているため、
+**テスト・ビルドは必ず front コンテナ内で実行する**（infra/ の Terraform と同じ運用方針）。
+
+```sh
+# リポジトリルートで
+docker compose exec front npm test -- --watch=false --configuration ci   # ユニットテスト（karma）
+docker compose exec front npm run build                                  # プロダクションビルド
+```
+
+> **⚠️ ホスト側（macOS）で直接 `ng test` / `ng build` を実行しないこと。**
+> node_modules のプラットフォームバイナリ（sass-embedded / esbuild）が Linux 用のため、
+> ホストではビルドが失敗する（"Dispatcher closed before compilation completed" 等）。
+
 > **⚠️ Vite watcher に注意（macOS Docker Desktop）**: Angular v22 の dev サーバーは Vite ベースで、
 > その watcher（inotify）は macOS Docker Desktop 上で**ホスト側ファイル変更を検知しない**。
 > ホストで `front/core` を編集しても、コンテナ内の `ng serve` は stale なモジュールを供給し続ける

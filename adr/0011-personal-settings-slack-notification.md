@@ -402,17 +402,32 @@ AWS_PROXY + Cognito Authorizer 構成では `requestContext.authorizer` 配下�
 
 ### Phase 3: 設定画面 UI（フロント）
 
-- [ ] **T-12. `SettingsService`**（`services/settings/settings.service.ts`）:
+- [x] **T-12. `SettingsService`**（`services/settings/settings.service.ts`）:
       `getSlack$` / `putSlack$` / `deleteSlack$` / `testSlack$`。EmailService に倣い
       `environment.api.url` + `JSON.parse(response.body)` + `onSignOut$` でリセットするパターンを踏襲。
-- [ ] **T-13. `SettingsComponent` 本体**: 「Slack 通知」カード（`mat-card`）。
+      （2026-12-30 実施済み。キャッシュ（`slack`）+ `reset()` を EmailService と同じ構成にした）
+- [x] **T-13. `SettingsComponent` 本体**: 「Slack 通知」カード（`mat-card`）。
       - 状態表示: 連携済み（teamName + 送信先 + マスク済みトークン）/ 未連携
       - フォーム（reactive form・既存 signin 等と同 style）: Bot Token（password 入力）/
         送信先ラジオ（DM | チャンネル）/ 送信先 ID
       - アクション: 保存（PUT）/ テスト通知（POST test）/ 連携解除（DELETE・確認ダイアログ付き）
       - エラーは snackbar で表示（`invalid_auth` / `channel_not_found` 等はマニュアルへの誘導を添える）
-- [ ] **T-14. メニューとの連携確認**: AppMenuComponent の「設定」「Slack 通知マニュアル」が
+      （2026-12-30 実施済み。**実装判断**:
+      ① 確認ダイアログは MatDialog ではなくインライン確認（`confirmingDelete` フラグ + 確認 UI）。
+      ② エラー snackbar は「マニュアルを開く」アクションボタン付き（押下で `/help/slack` へ遷移）。
+      ③ Lambda の `{statusCode, body: JSON.stringify({message})}` エンベロープから
+      `HttpErrorResponse.error.body` をパースして message を表示。
+      ④ 保存成功時はトークン入力欄を空にする（マスクのみで再取得不可のため）。
+      ⑤ Material 22 のラジオは `mat-radio-button`（`mat-radio` は不明要素エラーになった）。
+      `ng test` 29/29 成功・`ng build` initial 958.95 kB（error budget 1mb 以下）を確認。
+      **検証は front コンテナ内で完結**（`docker compose exec front npm test -- --watch=false --configuration ci`。
+      ホストに Node をインストールしない方針。node_modules は Linux バイナリ前提のためホスト直実行は不可。
+      front/README.md に手順を記載）
+- [x] **T-14. メニューとの連携確認**: AppMenuComponent の「設定」「Slack 通知マニュアル」が
       それぞれのルートへ遷移すること（T-1 で実装済みなのでここでは E2E 確認）。
+      （2026-12-30 コードレベルで確認: `toSettings()` → `/settings`・`toSlackManual()` → `/help/slack`、
+      両ルートは `authGuard` 付きで登録済み。app-menu spec でメニュー項目の描画を確認済み。
+      ブラウザでの E2E は T-16 / V-7 と together に実施）
 
 ### Phase 4: マニュアルページ
 
