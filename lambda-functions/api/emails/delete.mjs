@@ -72,7 +72,7 @@ export const handler = async (event) => {
         console.info();
         throw new Error(`Unknown messageId. email.user (${email.user}) !== user (${user})`);
     }
-    const data = deleteEmail(email);
+    const data = await deleteEmail(email);
     const response = {
         statusCode: 200,
         body: JSON.stringify(data),

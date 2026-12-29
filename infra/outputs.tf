@@ -101,9 +101,9 @@ output "ses_mail_from_spf_record" {
 output "receive_mx_record" {
   description = "ドメイン全体の受信用 MX レコード（DNS 手動登録時）"
   value = {
-    name  = var.mail_domain_name
-    type  = "MX"
-    value = "10 inbound-smtp.${var.aws_region}.amazonses.com"
+    name = var.mail_domain_name
+    type = "MX"
+    value = "10 inbound-smtp.${var.aws_region}.amazonaws.com"
     ttl   = 600
   }
 }
