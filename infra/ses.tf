@@ -3,16 +3,29 @@
 # ---------------------------------------------------------------------------
 
 resource "aws_sns_topic" "ses_receive_mail" {
-  name              = "SESReceiveMail"
-  display_name      = "SES Receive Mail"
-  kms_master_key_id = "aws/sns" # デフォルトの AWS 管理鍵（暗号化は有効のまま）
+  name         = "SESReceiveMail"
+  display_name = "SES Receive Mail"
+  # ⚠️ kms_master_key_id は意図的に未設定
 
   tags = merge(var.tags, { Name = "Mail" })
 }
 
-# SES アカウントからの Publish のみを許可するトピックポリシー。
-# setup.md の "__default_policy_ID" は AWS:PrincipalArn を使わず Principal: "*" になるが、
-# 他アカウントからの Publish を許すものはのため、自アカウントの SES に限定する。
+# SES がメール受信通知を publish できるようにするトピックポリシー。
+#
+# 【経緯・実測済み事実】(2026-12-29 の受信障害調査より)
+# - SES の SNS Publish はコンテキストに aws:SourceOwner を設定する
+#   (aws:SourceAccount は設定されない。S3 PutObject とは異なる)。
+#   AWS:SourceAccount 条件では publish が全滅した
+#   (PublishFailure=3 / PublishExpired=3、PublishSuccess=0、Lambda 不起動)。
+# - Principal "Service: ses.amazonaws.com" + aws:SourceOwner でも
+#   publish は失敗した (12/29 04:20Z の受信 1 件で PublishFailure=1)。
+# - 実証済みの動作構成はコンソールテンプレート形式の
+#   Principal "*" + aws:SourceOwner 条件
+#   (setup.md の手動構築ポリシーは正常に動作 PublishFailure=0)。
+#   なお、サービスプリンシパル (ses.amazonaws.com) は S3 バケットポリシーでは
+#   機能するが、SNS トピックポリシーでは SES の publish にマッチしない模様。
+# - ここではその実証済み構成を再現する。aws:SourceOwner 条件で
+#   同一アカウントからの publish に限定し、action も SNS:Publish のみに留める。
 data "aws_iam_policy_document" "ses_receive_mail" {
   statement {
     sid       = "AllowSESPublish"
@@ -21,13 +34,13 @@ data "aws_iam_policy_document" "ses_receive_mail" {
     resources = [aws_sns_topic.ses_receive_mail.arn]
 
     principals {
-      type        = "Service"
-      identifiers = ["ses.amazonaws.com"]
+      type        = "AWS"
+      identifiers = ["*"]
     }
 
     condition {
       test     = "StringEquals"
-      variable = "AWS:SourceAccount"
+      variable = "AWS:SourceOwner"
       values   = [data.aws_caller_identity.current.account_id]
     }
   }
@@ -129,7 +142,7 @@ resource "aws_route53_record" "receive_mx" {
   name    = var.mail_domain_name
   type    = "MX"
   ttl     = 600
-  records = ["10 inbound-smtp.${var.aws_region}.amazonses.com"]
+  records = ["10 inbound-smtp.${var.aws_region}.amazonaws.com"]
 }
 
 resource "aws_route53_record" "receive_spf" {
