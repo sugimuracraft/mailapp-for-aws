@@ -12,10 +12,9 @@ terraform {
     }
   }
 
-  # state はローカル (infra/terraform.tfstate) に保存する。
-  # S3 バックエンドに切り替える場合は、このブロックを
-  #   backend "s3" { ... }
-  # に置き換えること（※ バケットが存在しないため初期化はできない）。
+  # state は S3 バックエンドへの移行を予定（adr/0010-terraform-s3-backend.md 参照）。
+  # backend "s3" ブロックは infra/backend.tf に置く
+  # （backend.tf.example からコピーして環境ごとにローカル管理・gitignore 済み）。
 }
 
 provider "aws" {

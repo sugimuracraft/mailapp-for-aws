@@ -1,0 +1,35 @@
+# ---------------------------------------------------------------------------
+# Terraform backend 設定（サンプル）
+#
+# 使い方: 本ファイルを backend.tf へコピーし、環境に合わせて値を調整する。
+#   cp infra/backend.tf.example infra/backend.tf
+# backend.tf は gitignore 済み（環境ごとにローカル管理・コミットしない）。
+# 詳細: adr/0010-terraform-s3-backend.md（ADR 0010）
+#
+# ⚠️ このサンプルファイルは `.tf` で終わらないこと。
+#    Terraform は infra/ 配の全 *.tf を読み込むため、`.tf` 末尾のサンプルと
+#    backend.tf が共存すると
+#      Error: Duplicate 'backend' configuration block
+#    となり terraform init が失敗する（Terraform 1.17.3 で実測済み）。
+# ---------------------------------------------------------------------------
+
+terraform {
+  backend "s3" {
+    # state 用バケット（AWS アカウントごとに作成。ADR 0010 決定事項 6）。
+    # <account-id> は運用中 AWS_PROFILE の 12 桁アカウント ID に置換する
+    #   （aws sts get-caller-identity --query Account --output text）。
+    bucket = "mailapp-terraform-state-<account-id>"
+
+    # バケット内の state ファイルパス。
+    key = "terraform.tfstate"
+
+    # state バケットのリージョン。var.aws_region（terraform.tfvars）と一致させる。
+    region = "us-west-2"
+
+    # S3 ネイティブロック（Terraform >= 1.6）。DynamoDB ロックテーブルは不要。
+    use_lockfile = true
+
+    # サーバーサイド暗号化（SSE-S3）。KMS を使う場合は kms_key_id も指定する。
+    encrypt = true
+  }
+}

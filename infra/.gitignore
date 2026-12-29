@@ -4,8 +4,12 @@
 *.tfstate
 *.tfstate.*
 *.tfvars
+*.tfvars.*
 *.tfvars.json
 !*.tfvars.example
+backend.tf
+backend.tf.*
+!backend.tf.example
 crash.log
 crash.*.log
 override.tf

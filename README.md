@@ -27,3 +27,12 @@ event.context.sub  // cognito user's id
 
 # S3
 
+# Terraform state
+
+Terraform state は **S3 バックエンド**（`s3://mailapp-terraform-state-<account-id>/terraform.tfstate`・
+S3 ネイティブロック）で管理しています。環境切り替えは `AWS_PROFILE` + `infra/backend.tf` +
+`infra/terraform.tfvars` の 3 点セットで行います。
+
+詳細（bootstrap 手順・復旧手順・リスク）は [adr/0010-terraform-s3-backend.md](./adr/0010-terraform-s3-backend.md)
+および [ARCHITECTURE.md](./ARCHITECTURE.md) の「Terraform state の管理」を参照。
+
