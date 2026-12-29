@@ -1,0 +1,26 @@
+<!-- ツールバー右端のメニュー（ADR-0011 D-1） -->
+<button
+  mat-icon-button
+  type="button"
+  [matMenuTriggerFor]="appMenu"
+  aria-label="メニュー"
+  matTooltip="メニュー"
+>
+  <mat-icon aria-hidden="true">menu</mat-icon>
+</button>
+
+<mat-menu #appMenu="matMenu" xPosition="before">
+  <button mat-menu-item type="button" (click)="toSettings()">
+    <mat-icon aria-hidden="true">settings</mat-icon>
+    <span>設定</span>
+  </button>
+  <button mat-menu-item type="button" (click)="toSlackManual()">
+    <mat-icon aria-hidden="true">help</mat-icon>
+    <span>Slack 通知マニュアル</span>
+  </button>
+  <mat-divider></mat-divider>
+  <button mat-menu-item type="button" (click)="onSignout()">
+    <mat-icon aria-hidden="true">logout</mat-icon>
+    <span>サインアウト</span>
+  </button>
+</mat-menu>
