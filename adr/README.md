@@ -16,7 +16,7 @@
 | [0008](./0008-ui-redesign.md) | フロントエンド UI デザイン刷新（見栄え改善） | **完了（Phase 1〜6 実施済み）** |
 | [0009](./0009-open-issues.md) | 未解決事項の統合リスト（Open Issues） | **作成（作業バックログ。未解決項目の正）** |
 | [0010](./0010-terraform-s3-backend.md) | Terraform state の S3 バックエンド化と AWS_PROFILE 運用 | **採用（Phase 4 完了・2026-12-28。残課題: V-2 ドリフト → 0009 I-8 / 第 2 プロファイル リハーサル）** |
-| [0011](./0011-personal-settings-slack-notification.md) | 個人設定（メニュー）と Slack 通知機能 + マニュアルページ | **提案（2026-12-29。実装未着手）** |
+| [0011](./0011-personal-settings-slack-notification.md) | 個人設定（メニュー）と Slack 通知機能 + マニュアルページ | **採用（Phase 1〜5 実施済み・T-16 E2E 実測完了・2026-12-30）** |
 
 ## セッション引き継ぎ方
 
@@ -24,13 +24,24 @@
 2. **現在の作業状況（未解決事項）の正は [0009](./0009-open-issues.md)**。
    0001〜0008 の残課題を統合し、優先度・出典付きで整理したもの。
 3. ADR 0001〜0010 は完了済み。詳細な経緯は各ファイルの作業ログを参照。
-   **0011 は新機能の計画（個人設定メニュー / Slack 通知 / マニュアルページ。提案・実装未着手）**。
+   **0011 は Phase 1〜5 + T-16 E2E 実測まで完了済み（2026-12-30）**。
 
-## 作業状況（2026-12-28 時点）
+## 作業状況（2026-12-30 時点）
 
-- **新機能の計画（2026-12-29 追記）**: [0011](./0011-personal-settings-slack-notification.md)
-  「個人設定（メニュー）と Slack 通知機能 + マニュアルページ」を提案済み・実装未着手。
-  連携方式是「Slack App + Bot Token 貼り付け」を決定（D-2）。実装は同 TODO リスト（T-1〜T-18）に従う。
+- **個人設定 + Slack 通知機能（2026-12-30 実装 + E2E 検証完了）**: [0011](./0011-personal-settings-slack-notification.md)
+  Phase 1〜5 を実施済み。状態は「採用」。実装内容:
+  - ツールバーメニュー（`AppMenuComponent`・設定 / Slack マニュアル / サインアウト）+ `/settings` / `/help/slack` ルート
+  - Slack 連携バックエンド（`example-mailMailService-settings` DynamoDB テーブル・
+    `example-mailMailService-SettingsSlack` Lambda（GET/PUT/DELETE/test・httpMethod ルーティング）・
+    `handleReceiveSESMail` の新規メール時 Slack 通知（best effort・例外を投げない））
+  - Phase 2 実装後に APIGW イベント形式（AWS_PROXY）不一致・CORS ヘッダ・`{statusCode, body}` エンベロープ
+    の 3 不具合を修正済み（0011 の「Phase 2 実装後の修正」参照）
+  - **本番ログイン不具合（2026-12-30 修正・再デプロイ済み）**: 本番ビルドが旧環境の
+    Cognito 設定（`environment.production.ts`）を含めていたためサインインが 400 になっていた。
+    現環境の値に修正して再ビルド・再デプロイ済み（0011 の「Phase 5 実施時の修正」参照）
+  - **T-16 E2E 実測完了（2026-12-30・ユーザー実測）**: V-1〜V-8 を確認済み。
+    検証中にバックエンド不具合 2 件（ルーティングのフィールド名誤り → 404 / App-level Token
+    によるチーム情報欠如 → 502）を発見・修正済み（0011「Phase 5 実施時の修正」参照）
 
 - **Terraform state**: **S3 バックエンドへ移行済み（0010 / Phase 4 完了・2026-12-28）**。
   保存先は `s3://mailapp-terraform-state-<aws-account-id>/terraform.tfstate`（S3 ネイティブロック・

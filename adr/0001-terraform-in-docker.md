@@ -5,7 +5,7 @@
 
 ## 背景
 
-`example-mail.net`（実ドメインは saintsouth.net / sugimuracraft.com）のサーバーレスメールサービス
+`example-mail.net`（プレースホルダ。実ドメインは git 管理外）のサーバーレスメールサービス
 （ARCHITECTURE.md 参照）のインフラを Terraform で管理したい。
 ホストに Terraform をインストールせず、**Terraform Docker イメージからコンテナを起動し、
 その中で `infra/` をマウントして `docker compose exec terraform ...` で実行する**方針。

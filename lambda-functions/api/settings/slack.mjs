@@ -143,6 +143,13 @@ const handlePut = async (user, event) => {
     if (!auth.ok) {
         return response(400, { message: `Slack token validation failed. (${auth.error || 'unknown_error'})` });
     }
+    // auth.test のレスポンスをログする（トークンは含まれない）。チーム情報の欠如調査用。
+    console.info(`slack auth.test result for ${user}: ${JSON.stringify(auth)}`);
+    // チーム情報が欠くと保存できない: Item に undefined 値があると DynamoDB DocumentClient の
+    // マーシャリングが例外を投げる（→ APIGW 502 の原因だった）。明示的なエラーとして返す。
+    if (!auth.team_id || !auth.team) {
+        return response(400, { message: 'Slack auth.test did not return workspace info. (check the token)' });
+    }
     const slack = {
         enabled: true,
         botToken,
@@ -152,12 +159,20 @@ const handlePut = async (user, event) => {
         destinationId,
         updatedAt: new Date().toISOString(),
     };
-    await docClient.send(
-        new PutCommand({
-            TableName: settingsTableName,
-            Item: { user, slack },
-        })
-    );
+    // 保存対象をマスク済みトークン付きでログする（undefined フィールドの特定用）。
+    console.info(`saving slack settings for ${user}: ${JSON.stringify({ ...slack, botToken: maskToken(botToken) })}`);
+    try {
+        await docClient.send(
+            new PutCommand({
+                TableName: settingsTableName,
+                Item: { user, slack },
+            })
+        );
+    } catch (e) {
+        // DynamoDB 書き込みの失敗を未処理例外（502）にしない。
+        console.error(`failed to save slack settings for ${user}: ${e.message}`);
+        return response(500, { message: `Failed to save settings. (${e.message})` });
+    }
     console.info(`slack settings saved for ${user} (team: ${auth.team}).`);
     return response(200, toPublicSettings(slack));
 };
@@ -192,8 +207,13 @@ const handleTest = async (user) => {
 
 export const handler = async (event) => {
     const user = getUser(event);
-    // resourcePath はステージ名を含まないパス（例: /settings/slack/test）。
-    const route = `${event.httpMethod} ${event.resourcePath}`;
+    // API Gateway REST プロキシイベントのパスはトップレベルの `resource`（ステージ名を含まない
+    // リソースパスパターン、例: /settings/slack/test）。`resourcePath` はトップレベルには存在せず
+    // requestContext 配下にネストしているためフォールバックとして参照する。
+    // 誤ったフィールド名（event.resourcePath）では全ルートが undefined になり 404 に落ちる
+    // （合成イベント検証では検出できず、実イベントで判明: ADR-0011 Phase 5 修正）。
+    const resourcePath = event.resource ?? event.requestContext?.resourcePath;
+    const route = `${event.httpMethod} ${resourcePath}`;
     switch (route) {
         case 'GET /settings/slack':
             return await handleGet(user);

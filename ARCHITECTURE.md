@@ -15,12 +15,13 @@ AWS 上で動作し、Cognito 認証付きの Web UI から着信メールを閲
                  ▼
             Lambda: handleReceiveSESMail
                  │ スパム/ウイルス判定 → users/<user>/new/ に振り分け
+                 │ （新規メール確定後・設定済みなら）Slack 通知（best effort）──> Slack API
                  ▼
        S3 (メール本文) + DynamoDB (メタデータ)
-                 ▲
-API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete)
-                 ▲
-       Angular SPA フロントエンド
+                 ▲                    ▲
+API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete + settings/slack)
+                 ▲                            │ settings テーブル（Slack 連携設定）
+       Angular SPA フロントエンド ◀────────────┘
 ```
 
 ## ディレクトリ構成
@@ -37,19 +38,28 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete)
 
 | ファイル | 名前 | 説明 |
 |---|---|---|
-| `handle-receive-ses-mail.mjs` | handleReceiveSESMail (SNS トリガー) | SES 受信通知を処理。ドメイン不一致・スパム/ウイルス検知のメールは `trash/` へ移動。正常メールは `users/<user>/new/<messageId>` として S3 にコピーし、DynamoDB にメタデータを Put。ユーザー名のエイリアスは `USERNAME_DELIMITER` で切り出し |
-| `api/emails/list.mjs` | ExampleMailService-ListEmails | Cognito の `event.context.email` からユーザーを特定し、DynamoDB を Query（50件/降順、`k` クエリパラメータ = ExclusiveStartKey でページング） |
+| `handle-receive-ses-mail.mjs` | handleReceiveSESMail (SNS トリガー) | SES 受信通知を処理。ドメイン不一致・スパム/ウイルス検知のメールは `trash/` へ移動。正常メールは `users/<user>/new/<messageId>` として S3 にコピーし、DynamoDB にメタデータを Put。ユーザー名のエイリアスは `USERNAME_DELIMITER` で切り出し。**Put 成功後**に settings テーブルを参照し、Slack 連携が有効なら通知を送信（best effort: try/catch + 残り時間バジェット内での送信。例外を投げず SNS 再試行 → メール処理重複を防止。ADR-0011 D-3） |
+| `api/emails/list.mjs` | ExampleMailService-ListEmails | Cognito Authorizer の claims（AWS_PROXY 形式: `requestContext.authorizer.claims.email`）からユーザーを特定し、DynamoDB を Query（50件/降順、`k` クエリパラメータ = ExclusiveStartKey でページング） |
 | `api/emails/retrieve.mjs` | ExampleMailService-RetrieveEmail | GSI `messageId-index` で検索 → S3 から本文取得 → 未読 (`new`) なら `read` にステータス更新＆S3 上移動（Copy+Delete） |
 | `api/emails/delete.mjs` | ExampleMailService-DeleteEmail | DynamoDB レコードと S3 オブジェクトを削除 |
+| `api/settings/slack.mjs` | example-mailMailService-SettingsSlack | Slack 連携設定の CRUD + テスト通知（ADR-0011 D-5）。`event.httpMethod` による内部ルーティング: GET（状態取得・トークンはマスク）/ PUT（`auth.test` 検証後に保存）/ DELETE（連携解除）/ POST `/test`（テスト通知）。Slack API は Node.js 20 組み込み `fetch` + AbortController（~5 秒）で呼ぶ。**「1 操作 = 1 関数」慣習からの意図的な逸脱**（同一リソースの CRUD で検証・マスク処理を共有するため） |
 
 ## データストア
 
 ### DynamoDB（`misc/0001-init/setup.md` 参照）
 
+**mail テーブル**（メールメタデータ）:
+
 - 主キー: `user` + `receivedAt`
 - LSI: `status-index` (user, status)
 - GSI: `messageId-index` (messageId)
 - 属性: user, receivedAt, status (`new`/`read`), messageId, from, subject
+
+**settings テーブル**（`<project_name>-settings`・ADR-0011 D-4。メール一覧の Query に混入させないため mail テーブルと分離）:
+
+- 主キー: `user` (S) のみ（Cognito email のローカルパート。mail テーブルと同じキー方式）
+- 属性: `slack` ネスト object（`enabled` / `botToken`（⚠️ 秘密・API レスポンスにはマスクのみ）/ `teamId` / `teamName` / `destinationType`（`dm` | `channel`）/ `destinationId` / `updatedAt`）。将来の通知種はネスト object 追加で拡張可能
+- アクセス: api_lambda（Get/Put/Delete）/ ses_lambda（Get のみ）。機能ごとにネスト object とする
 
 ### S3
 
@@ -61,19 +71,26 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete)
 - `MAIL_DOMAIN_NAME`: 対象ドメイン（example-mail.net）
 - `DYNAMODB_TABLE_NAME` / `S3_BUCKET_NAME` / `S3_REGION`
 - `USERNAME_DELIMITER`: メールアドレスのエイリアス切り出し文字列
+- `DYNAMODB_SETTINGS_TABLE_NAME` / `WEB_APP_URL`（Slack 通知リンク用。ADR-0011 D-6）/ `CORS_ALLOW_ORIGIN`（Lambda 側 CORS ヘッダ。ADR-0011 Phase 2 追修正）
 
 ## セキュリティモデル
 
-- 全 API Lambda が `event.context.email`（Cognito → API Gateway マッピング）でユーザーを特定
+- 全 API Lambda が Cognito Authorizer の claims（AWS_PROXY 形式: `requestContext.authorizer.claims.email`。旧マッピングテンプレート形式 `event.context.email` は後方互換フォールバックとして残存）でユーザーを特定
 - `@example-mail.net` ドメイン検証と他ユーザーのメールへのアクセス拒否（ownership check）を実施
+- settings テーブルは PK=user によりユーザー間分離（自分以外の設定を読めない。cross-access は設計上不可）
+- Slack Bot Token は DynamoDB の SSE（at-rest）で保管し、API レスポンスにはマスクのみ返す（ADR-0011 D-4）
 - フロントは `authGuard` + `auth.interceptor` で ID トークンを API Gateway に付与
 - Cognito の email はメールアドレスそのもの（`<user>@example-mail.net`）で、ユーザー名は email のドメイン部を除いたもの
 
-## フロントエンドの API 呼び出し（`EmailService`）
+## フロントエンドの API 呼び出し（`EmailService` / `SettingsService`）
 
 - `GET /emails/` — 一覧取得（`?k=<receivedAt>` でページング）
 - `GET /emails/<messageId>/` — 詳細取得（本文含む）
 - `DELETE /emails/<messageId>/` — 削除
+- `GET /settings/slack` — Slack 連携状態の取得（マスク済みトークン / teamName / 送信先。未連携なら `{ configured: false }`）
+- `PUT /settings/slack` — Slack 連携の作成 / 更新（`auth.test` 検証後に保存）
+- `DELETE /settings/slack` — Slack 連携の解除
+- `POST /settings/slack/test` — テスト通知の送信（ADR-0011 D-5）
 - レスポンスは `{ statusCode, body: JSON.stringify(...) }` 形式なので、フロント側で `JSON.parse(response.body)` している点に注意
 
 ## センシティブ情報の扱い（git 管理外）
@@ -83,6 +100,28 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete)
 - `environment.ts` / `environment.development*.ts` / `environment.production*.ts` — 実ドメイン・Cognito ID 等の実環境設定を含むため（`front/core/src/environments/.gitignore` で除外）
 
 リポジトリ内に残るのは **`environment.sample.ts`（ダミー値の雛形）のみ**。実環境の設定を再現する場合は、sample をコピーして実際の値（ドメイン、API URL、Cognito userPoolId / clientId 等）を入力する。このため、リポジトリ内の URL・ドメインはマスクされたダミー値と sample 値が混在しており、実値を参照する場合は各自の環境設定ファイルを確認すること。
+
+### md ドキュメントに固有値を書かない（ドキュメント規約）
+
+**git 管理下**の Markdown ドキュメント（ADR・README・scripts 配下の文書を含む、本ドキュメントも対象）に、実環境固有の値（以下「固有値」）を**書かない**:
+
+- AWS アカウント ID（12 桁）およびそれを含む IAM プロファイル名
+- 実プロジェクト名・実ドメイン名（旧プロジェクトの識別子を含む）
+- Slack ワークスペース名・チーム ID・ユーザー / チャンネル ID 等
+- Cognito user pool / client ID、CloudFront ディストリビューション ID 等の実リソース識別子
+- プロジェクト名プレフィックス付きの実リソース名（DynamoDB テーブル名 / Lambda 関数名 / S3 バケット名等）
+- ユーザー名（メールアドレス・S3 キー・IAM プリンシパルパス等）、ローカル絶対パス
+
+代わりに**汎用プレースホルダ**を使う。本リポジトリの慣例は `example-mail` / `example-mail.net` と
+アングルブラケット placeholder（`<aws-account-id>`・`<mailbox-bucket>`・`<user>` 等）。
+（例: テーブル名 `example-mailMailService-settings`、ドメイン `mailapp.example-mail.net`、
+環境バリアントは `environment.production-<project>.ts` の形）。実値は gitignore 対象のファイル
+（`environment.*.ts`・`terraform.tfvars` 等）と実際の AWS リソース上にのみ置き、md では
+カテゴリ名・プレースホルダで参照する。
+
+> 注: 対象の基準は **git 管理下か否か**。git 管理外（gitignore 済み・例: `misc/env-list.md`）の
+> ドキュメントには実値を置いてよい。コード / Terraform 設定は本規約の対象外（実値の source of
+> truth）。git 管理下の既存文書はサニタイズ済み（2026-12-30）。
 
 ## インフラ構築方法
 

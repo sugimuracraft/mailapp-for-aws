@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Slack 通知マニュアル（ADR-0011 T-3 プレースホルダ）
+// Slack 通知マニュアル（ADR-0011 D-7 / T-15）
 // レイアウト（.page-layout）は styles.scss の共通クラスを使用する。
 // ---------------------------------------------------------------------------
 .sub-toolbar {
@@ -17,4 +17,189 @@
 
 .sub-body {
   padding: 1rem;
+}
+
+// ---------------------------------------------------------------------------
+// マニュアル本文（T-15）
+// ---------------------------------------------------------------------------
+.manual-card {
+  max-width: 56rem;
+
+  mat-card-content {
+    font: var(--mat-sys-body-medium);
+    line-height: 1.7;
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.75rem;
+    font: var(--mat-sys-title-large);
+  }
+
+  h3 {
+    margin: 1.25rem 0 0.5rem;
+    font: var(--mat-sys-title-medium);
+  }
+
+  p {
+    margin: 0 0 0.75rem;
+  }
+
+  ul,
+  ol {
+    margin: 0 0 0.75rem;
+    padding-left: 1.5rem;
+  }
+
+  li {
+    margin-bottom: 0.375rem;
+  }
+
+  a {
+    color: var(--mat-sys-primary);
+  }
+
+  // インライン code（トークン例・ID 形式・スコープ名など）。
+  code {
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.25rem;
+    background: var(--mat-sys-surface-container);
+    font-family: 'Roboto Mono', Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    word-break: break-all;
+  }
+}
+
+// セクション間の区切り。
+.manual-section {
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+  &:first-child {
+    padding-top: 0;
+  }
+
+  &:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  &__icon {
+    flex-shrink: 0;
+    color: var(--mat-sys-primary);
+  }
+}
+
+// 手順リスト（番号付き）。
+.manual-steps {
+  li {
+    margin-bottom: 0.5rem;
+  }
+}
+
+// manifest 例などのコードブロック。モバイル幅では横スクロールで崩れないようにする。
+.manual-code {
+  margin: 0 0 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--mat-sys-surface-container);
+  overflow-x: auto;
+
+  code {
+    padding: 0;
+    background: none;
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    word-break: normal;
+    white-space: pre;
+  }
+}
+
+// コードブロックの補足説明。
+.manual-caption {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// 注記（member ID が取得できない場合の代替手順など）。
+.manual-note {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--mat-sys-primary) 6%, var(--mat-sys-surface-container));
+  font: var(--mat-sys-body-small);
+
+  mat-icon {
+    flex-shrink: 0;
+    color: var(--mat-sys-primary);
+  }
+}
+
+// 警告（トークンの秘密扱いなど）。
+.manual-warning {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--mat-sys-error-container);
+  font: var(--mat-sys-body-small);
+
+  mat-icon {
+    flex-shrink: 0;
+    color: var(--mat-sys-error);
+  }
+}
+
+// トラブルシュート表。モバイル幅では横スクロールで列の潰れを防ぐ（ADR-0008 方針）。
+.manual-table-scroll {
+  overflow-x: auto;
+}
+
+.manual-table {
+  width: 100%;
+  min-width: 30rem;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    font: var(--mat-sys-label-large);
+    color: var(--mat-sys-on-surface-variant);
+    white-space: nowrap;
+  }
+
+  td:first-child {
+    white-space: nowrap;
+  }
+
+  tr:last-child td {
+    border-bottom: none;
+  }
+}
+
+// モバイル幅（〜600px）: 余白とフォントサイズを縮小し表示領域を確保する（ADR-0008 方針）。
+@media (max-width: 600px) {
+  .manual-card {
+    h2 {
+      font: var(--mat-sys-title-medium);
+    }
+
+    ul,
+    ol {
+      padding-left: 1.25rem;
+    }
+  }
+
+  .manual-section {
+    padding: 1rem 0;
+  }
 }

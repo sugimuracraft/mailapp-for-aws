@@ -1,7 +1,7 @@
 # ADR: 個人設定（メニュー）と Slack 通知機能
 
 - 日付: 2026-12-29
-- 状態: **提案（計画資料。実装未着手）**
+- 状態: **採用（Phase 1〜5 実施済み・T-16 E2E 実測完了・2026-12-30）**
 - スコープ:
   1. **個人設定**: ログイン後のメニューアイコン追加、ログアウトのメニューへの移動、設定画面へのリンク
   2. **Slack 通知機能**: 連携設定の入力・編集・解除、新規メール受信時の Slack 通知
@@ -253,11 +253,17 @@ Subject: <subject>
 8. **トラブルシュート**: `invalid_auth` / `channel_not_found` / `not_in_channel` / `missing_scope` 等の意味と対処
 9. **セキュリティ注意**: トークンの扱い（保存場所・再貼り付けの必要性・取り消し手順）
 
-manifest 例（ページに記載する）:
+manifest 例（ページに記載する。2026-12-30 修正: `features.bot_user` を追加。
+bot スコープ（`oauth_config.scopes.bot`）を宣言する際に bot user 定義が必須で、
+欠如すると Slack が `OAuth requires bot_user` で拒否する（V-8 で実測）。
+公式スキーマ: https://docs.slack.dev/reference/app-manifest）:
 
 ```json
 {
   "display_information": { "name": "Example Mail" },
+  "features": {
+    "bot_user": { "display_name": "Example Mail", "always_online": true }
+  },
   "oauth_config": {
     "scopes": { "bot": ["chat:write", "im:write"] }
   },
@@ -301,12 +307,14 @@ manifest 例（ページに記載する）:
 
 - [x] **T-5. `infra/dynamodb.tf`**: `aws_dynamodb_table.settings` を追加（D-4: PK=`user`、PAY_PER_REQUEST、PITR、tags）。
       `infra/variables.tf` に `dynamodb_settings_table_name`（任意・既定 `${var.project_name}-settings`）を追加。
-      （2026-12-30 実施済み。実テーブル名: `SaintSouthMailService-settings`）
+      （2026-12-30 実施済み。実テーブル名: `example-mailMailService-settings`）
 - [x] **T-6. `lambda-functions/api/settings/slack.mjs`**: GET / PUT / DELETE / test の httpMethod ルーティング（D-5）。
       - PUT: `auth.test` 検証 → 保存。GET: マスク + 状態返却。DELETE: item 削除。test: テストメッセージ送信。
       - Slack API は Node.js 20 組み込み `fetch` で呼ぶ（追加依存なし・AWS SDK v3 と同じ「runtime 組み込み」方針）。
       - タイムアウトは AbortController（~5 秒）。
-      （2026-12-30 実施済み。ルーティングは `event.resourcePath`（ステージ名なし）+ `httpMethod` で判定）
+      （2026-12-30 実施済み。ルーティングは `event.resource`（ステージ名なし）+ `httpMethod` で判定。
+      当初は `event.resourcePath` と書いたが、実イベントのトップレベルに存在しないフィールドだったため
+      2026-12-30 に修正 —「Phase 5 実施時の修正: Slack 設定の保存が 404」参照）
 - [x] **T-7. `infra/lambda.tf`**: `module.api_settings_slack`（`${var.project_name}-SettingsSlack`、
       role=`aws_iam_role.api_lambda`）を追加。`common_environment` に `DYNAMODB_SETTINGS_TABLE_NAME` /
       `WEB_APP_URL` を追加。`aws_lambda_permission.api_gateway` の for_each に settings_slack を追加。
@@ -427,30 +435,172 @@ AWS_PROXY + Cognito Authorizer 構成では `requestContext.authorizer` 配下�
       それぞれのルートへ遷移すること（T-1 で実装済みなのでここでは E2E 確認）。
       （2026-12-30 コードレベルで確認: `toSettings()` → `/settings`・`toSlackManual()` → `/help/slack`、
       両ルートは `authGuard` 付きで登録済み。app-menu spec でメニュー項目の描画を確認済み。
-      ブラウザでの E2E は T-16 / V-7 と together に実施）
+      ブラウザでの E2E は T-16 / V-7 と together に実施済み・2026-12-30 完了）
 
 ### Phase 4: マニュアルページ
 
-- [ ] **T-15. `SlackManualComponent` 本体**（D-7 アウトライン）: 静的 HTML テンプレート。
+- [x] **T-15. `SlackManualComponent` 本体**（D-7 アウトライン）: 静的 HTML テンプレート。
       manifest 例・member ID / チャンネル ID の取得手順・トラブルシュート表・セキュリティ注意を含む。
       モバイル幅（〜600px）で崩れないこと（ADR-0008 のレスポンシブ方針と揃える）。
       ページ内から「設定画面へ」のリンクを置く。
+      （2026-12-30 実施済み。**実装判断**:
+      ① manifest 例はテンプレートへ直接書くと Angular 22 のテンプレートパーサが `{...}` を式と
+      誤解釈し Parser Error（`Unexpected token ':'`）になるため、コンポーネントプロパティ
+      `manifestExample` として保持し補間で描画する方式とした。
+      ② トラブルシュート表は素の `<table>`（`min-width` + `overflow-x: auto` のラッパー）で、
+      モバイル幅では横スクロール（ADR-0008 のメール一覧テーブルと同じ方針）。mat-table は不採用。
+      ③ Slack UI の確認日（2026-12-29）を概要セクションに明記（リスク「マニュアルの陳腐化」への対策）。
+      ④ `slack-manual.component.spec.ts` を新規作成（全セクション描画・manifest 例・
+      トラブルシュート表・設定画面リンク・確認日のアサーション 6 件）。
+      `ng test` 35/35 成功・`ng build` 成功（error budget 以内）を確認）
 
 ### Phase 5: 検証とドキュメント
 
-- [ ] **T-16. エンドツーエンド検証**: 実 Slack ワークスペースで V-1〜V-8 を確認。
-- [ ] **T-17. バンドルサイズ確認**: `ng build` の initial が 1mb error budget 以下（E-4 基準。
+- [x] **T-16. エンドツーエンド検証**: 実 Slack ワークスペースで V-1〜V-8 を確認。
+      （2026-12-30 **完了・ユーザー実測**。経緯:
+      ① 本番ログイン不具合の修正・再デプロイ（下記「Phase 5 実施時の修正」参照）。
+      ② V-6 の API 認可を実測: トークンなし `GET /settings/slack` → **401**、OPTIONS プリフライト →
+      **200 + CORS ヘッダ**（`access-control-allow-methods: GET,PUT,DELETE,POST,OPTIONS`・origin 反映）。
+      ③ V-1 検証中にバックエンド不具合 2 件を発見・修正: ルーティングのフィールド名誤り（404）と
+      App-level Token によるチーム情報欠如（502）（「Phase 5 実施時の修正」参照）。
+      ④ V-1 の保存経路を実測: Bot Token（`xoxb-`）→ 保存成功
+      （teamName・DynamoDB 実測）。App-level Token（`xapp-`）の場合は明示的な 400。
+      ⑤ V-2〜V-5 / V-7 / V-8 をユーザー実機確認済み（2026-12-30）→ T-16 完了。
+      ログインはメールアドレス（email alias 有効・実測済み）+ パスワード）
+- [x] **T-17. バンドルサイズ確認**: `ng build` の initial が 1mb error budget 以下（E-4 基準。
       MatMenu / MatDivider 追加は数 kB 規模と予想されるが実測で確認）。
-- [ ] **T-18. ドキュメント更新**: 実装完了後に `adr/README.md` の 0011 状態を「採用」へ更新。
+      （2026-12-30 実施済み。front コンテナ内 `npm run build` 実測: **initial 982.37 kB**
+      （main 361.36 + polyfills 34.52 + styles 9.43 + 共通 chunk 577.06 kB）。
+      **1mb error budget 以下 → 合格**。500kB 警告は T-13 時点（958.95 kB）から既知の警告で、
+      増加分は slack-manual / settings 追加分。anyComponentStyle は slack-manual.component.scss のみ
+      2.57 kB で 2kB 警告（許容・メール一覧テーブル等の既存警告と同クラス））
+- [x] **T-18. ドキュメント更新**: 実装完了後に `adr/README.md` の 0011 状態を「採用」へ更新。
       必要に応じて `ARCHITECTURE.md` のアーキテクチャ図・Lambda 一覧・データストア節に
       settings テーブル / Slack 通知を追記。
+      （2026-12-30 実施済み。`adr/README.md`: 0011 状態「採用」+ 作業状況更新。
+      `ARCHITECTURE.md`: アーキテクチャ図（Slack 通知分岐・settings API / テーブル）、
+      Lambda 一覧（SettingsSlack 追加・handleReceiveSESMail の通知説明・AWS_PROXY 形式への更新）、
+      データストア（settings テーブル節）、環境変数、セキュリティモデル、API 一覧（/settings/slack 4 メソッド）を更新）
+
+#### Phase 5 実施時の修正（2026-12-30）: 本番ログイン不能（Cognito 400）の修正
+
+T-16 の準備として本番（https://mailapp.example-mail.net/）でサインインを試みると、
+`InitiateAuth`（`USER_SRP_AUTH` / `PASSWORD_VERIFIER`）が **400 Bad Request** になりログイン不能だった。
+
+**原因**: 本番デプロイ済みビルド（`dist/core/browser`・2026-12-29 17:05 UTC upload）が
+**別環境の Cognito 設定を含めていた**。
+
+- `angular.json` の production ビルドは `environment.production.ts` へ fileReplacements するが、
+  そのファイルに別環境の値が残っていた
+- AWS 側実測で確認: ClientId `<old-client-id>` は example-mail プール `<user-pool-id>` に**存在しない**
+- ユーザーはそのプールに存在しないため、`PASSWORD_VERIFIER` も 400（Incorrect username or password）
+
+**修正**:
+
+1. 適した環境変数ファイルを environment.production.ts として配置
+2. front コンテナ内で `npm test`（**35/35 成功**）+ `npm run build` を再実行。
+   dist に example-mail 値のみ含まれることを grep で確認（旧値 0 hit）
+3. `aws s3 sync dist/core/browser s3://mailapp.example-mail.net/` + CloudFront 無効化（`/*`）で再デプロイ
+4. 本番検証: index.html が新ビルド（`main-CP6GQDTG.js`）を参照・
+   `chunk-C6JDRRJN.js` に新 ClientId のみ（旧 ClientId 0 hit）・
+   正しい ClientId での `InitiateAuth USER_SRP_AUTH` が 400 ではなくチャレンジ返却を確認
+
+**教訓**: `environment.production.ts` は gitignore 対象のため、デプロイ前に
+**「dist に埋め込まれた Cognito / API 値が対象環境のものか」を grep で確認する**ことを
+フロント再デプロイ手順に組み込むこと（環境バリアントの取り違えはビルド成功するため検知できない）。
+
+#### Phase 5 実施時の修正（2026-12-30）: マニュアルの manifest 例が Slack に拒否される（V-8 で発見）
+
+ユーザー実測（V-8）で、D-7 の manifest 例を Slack の作成フローに貼り付けたところ
+**`OAuth requires bot_user`** エラーでアプリ作成が拒否された。
+
+**原因**: manifest 例に `features.bot_user` が欠けていた。公式スキーマ
+（[App manifest reference](https://docs.slack.dev/reference/app-manifest)・2026-12-30 確認）では、
+`oauth_config.scopes.bot` を宣言する際は `features.bot_user` の定義が要求される
+（`display_name`: bot_user 包含時に必須・最大 80 文字。`always_online`: 任意の boolean）。
+
+**修正**: manifest 例に以下を追加し、マニュアルページ（手順 1 の caption に
+エラー時の説明も追記）・本書 D-7・spec アサーションを更新。
+
+```json
+"features": {
+  "bot_user": { "display_name": "Example Mail", "always_online": true }
+}
+```
+
+**教訓**: D-7 の manifest 例は「2026-12-29 に公式ドキュメントで確認済み」としたものの、
+実際の Slack 作成フローでの検証（V-8）で初めて弾かれた。**マニュアル記載の設定は
+「文書面上的な確認」だけでなく「実フローでの作成成功」までを検証に含めること**。
+
+#### Phase 5 実施時の修正（2026-12-30）: Slack 設定の保存が 404（V-1 で発見）— ルーティングのフィールド名誤り
+
+ユーザー実測で Slack 設定の保存（PUT `/settings/slack`）が **404 `Not found.`** となった。
+CloudWatch Logs には `unknown route: PUT undefined` が出ており、実 APIGW イベントの
+`event.resourcePath` が **undefined** で全ルートが default 分岐に落ちていた。
+
+**原因**: API Gateway REST プロキシイベントのトップレベルでパスを表すフィールドは
+**`event.resource`**（ステージ名を含まないリソースパスパターン）。`resourcePath` は
+トップレベルには存在せず（`requestContext.resourcePath` にネストのみ）、T-6 のルーティングは
+実在しないフィールド名 `event.resourcePath` で書かれていた。Phase 2 以降の検証が
+**合成イベント**（検証者が想定フィールドを自分で書く）のみで、認証付き E2E（V-1）が
+未実施だったため検出できなかった。
+
+**特定方法**: `aws apigateway test-invoke-method` の実行ログにある
+**「Endpoint request body after transformations」**（APIGW が Lambda へ送る実イベントボディそのもの）
+を確認し、実際の構造（トップレベルに `resource` / `path` / `httpMethod`、`resourcePath` は
+`requestContext` 配下）を確定した。
+
+**修正**: `slack.mjs` のルーティングを `event.resource ?? event.requestContext?.resourcePath` に変更。
+`update-function-code` で直接デプロイ後、`terraform apply` で state を整合
+（plan: 1 change = 該当 Lambda の source_code_hash のみ）。実イベント構造を模した合成イベントで
+4 ルートすべてを検証（GET → 200 `{configured:false}` / PUT 必須フィールド欠落 → 400 required /
+POST test → 400 not configured / DELETE → 200）。他 3 Lambda（list / retrieve / delete）は
+このフィールドを使っていないため影響なし。
+
+**教訓**: **合成イベント検証は「実イベントに存在しないフィールド名の誤り」を検出できない**
+（検証者が想定したフィールドを自分で書いてしまう）。APIGW 統合は
+`test-invoke-method` の実行ログ（実イベントボディが見える）での確認か、
+認証付き E2E をタスク完了条件に含めること。
+
+#### Phase 5 実施時の修正（2026-12-30）: Slack 設定の保存が 502 — App-level Token によるチーム情報欠如（V-1 で発見）
+
+404 修正後、ユーザー実測の保存（PUT）が **502** となった。CloudWatch Logs に
+`Invoke Error: "Pass options.removeUndefinedValues=true..."` — **DynamoDB へ書き込む Item に
+`undefined` 値が含まれ**、DocumentClient のマーシャリングが例外（未処理 → APIGW 502）。
+
+**原因**: `handlePut` の `slack` オブジェクトで undefined になり得るのは
+`teamId: auth.team_id` / `teamName: auth.team` のみ。診断ログ（本修正と同時に追加）により、
+ユーザーが最初に貼り付けたトークンの `auth.test` レスポンスが
+**`{ok: true, app_name, app_id}`（チーム情報なし）** だったことが判明 — つまり
+**App-level Token（`xapp-`）** であった。App-level トークンはワークスペースに属さないため、
+`auth.test` は ok を返すものの team_id / team を含まない。ユーザーが **Bot Token（`xoxb-`）**
+に切り替えたところ保存成功。
+
+**修正**: `handlePut` に以下を追加。
+① auth.test レスポンスのログ出力（診断用・トークンは含まない）、
+② チーム情報欠如時はマーシャリング例外ではなく明示的な **400**
+（`Slack auth.test did not return workspace info.`）を返す、
+③ PutCommand を try/catch で包み **500 + メッセージ** 化（書き込み失敗が不明瞭な 502 にならない）。
+`update-function-code` + `terraform apply`（state 整合）でデプロイ。
+検証: 不正トークン → 400 `invalid_auth`、GET → 200。
+
+**教訓**: `auth.test` の `ok: true` は**ワークスペース情報の存在を保証しない** —
+トークン種別（Bot / App-level / user）でレスポンス形が変わる。外部 API のレスポンスは
+`ok` フラグだけでなく**利用する必須フィールドの存在使用前検証**すること。
+また、未処理例外を明示的エラー + ログ化しておけば、原因は再試行 1 回で特定できた。
 
 ## 検証すべき点
+
+> 2026-12-30: V-1〜V-8 すべてユーザー実測による確認済み（T-16 完了）。
+> 個別の実測詳細は各節のinline メモを参照。
 
 ### V-1. トークン検証（auth.test）
 
 - 有効なトークン → 保存成功し、設定画面にワークスペース名（teamName）が表示される。
+  （2026-12-30 実測済み: Bot Token で保存成功・teamName 表示・DynamoDB 実測）
 - 無効 / 失効トークン → 400（`invalid_auth`）。**保存されない**。
+  （実測済み: 不正トークン → 400 `invalid_auth`。さらに App-level Token（`xapp-`）の場合は
+  400 `Slack auth.test did not return workspace info.` —「Phase 5 実施時の修正: 502」参照）
 - 別ワークスペースのトークン → そのワークスペース名が表示される（1 連携 = 1 ワークスペースの確認）。
 
 ### V-2. DM 通知のエンドツーエンド
@@ -478,8 +628,13 @@ AWS_PROXY + Cognito Authorizer 構成では `requestContext.authorizer` 配下�
 ### V-6. API の認可と分離
 
 - Cognito トークンなし → 401（Authorizer）。
+  （2026-12-30 実測済み: トークンなし `GET https://mailapi.example-mail.net/settings/slack` → **401**
+  `{"message":"Unauthorized"}`。OPTIONS プリフライト → 200 + CORS ヘッダ）
 - ユーザー A のトークンで B の設定を読めない・書けない（PK=user 分離。設計上 cross-access は不可）。
 - GET レスポンスに**完全な botToken が含まれない**（マスクのみ）。
+  （2026-12-30 時点: 401 / CORS は実測済み。保存成功後の画面で teamName / マスク済みトークン
+（`****末尾4文字`）を確認・ブラウザ実測。マスク契約の実測: PUT / GET レスポンスおよび
+CloudWatch Logs のいずれにも完全トークンは出ない）
 
 ### V-7. フロントのリグレッション
 
@@ -492,6 +647,10 @@ AWS_PROXY + Cognito Authorizer 構成では `requestContext.authorizer` 配下�
 
 - マニュアルの手順だけ（事前知識なし）で連携を完了できること（実装者以外による実測を推奨）。
 - Slack UI の名称・手順が現在の Slack と一致していること（Slack 側 UI 変更時の再確認項目）。
+- （2026-12-30: ユーザー実測で手順 1〜3 + 保存の完走を確認（T-16 完了）。その過程で
+  manifest 例の `OAuth requires bot_user` 不具合を発見・修正済み（「Phase 5 実施時の修正」参照）。
+  また最初に App-level Token（`xapp-`）を貼り付けつまずき → 現在は明示的な 400 を返す
+  （「Slack 設定の保存が 502」修正ログ参照）。Slack UI 変更時の再検証は恒常項目）
 
 ## リスクと留意点
 
@@ -509,15 +668,21 @@ AWS_PROXY + Cognito Authorizer 構成では `requestContext.authorizer` 配下�
 
 ## 完了条件（Definition of Done）
 
-- [ ] ログイン後にメニューが表示され、サインアウトがメニュー内に行え、設定 / マニュアルへ遷移できる
-- [ ] `/settings` で Slack 連携の入力・編集・解除ができ、テスト通知を送れる
-- [ ] DM / チャンネル両方の送信先で通知が届く（V-2 / V-3）
-- [ ] 新規メール受信時に自動通知される（連携済みの場合）（V-2 / V-3）
-- [ ] 通知失敗がメール配信に影響しない（V-5）
-- [ ] `/help/slack` の手順だけで連携を完了できる（V-8）
-- [ ] `terraform plan` / `apply` が成功し、既存リソースに意図しない差分がない（T-11）
-- [ ] `ng test` 全成功 / バンドル 1mb 以下（T-4 / T-17）
-- [ ] `adr/README.md`・（必要なら）`ARCHITECTURE.md` が更新され、本書の状態が「採用」になる（T-18）
+- [x] ログイン後にメニューが表示され、サインアウトがメニュー内に行え、設定 / マニュアルへ遷移できる
+      （コード + unit test 実装済み・2026-12-30 の本番ログイン不具合修正でサインイン可能状態を復旧。ブラウザ実機確認完了（T-16））
+- [x] `/settings` で Slack 連携の入力・編集・解除ができ、テスト通知を送れる
+      （2026-12-30 実測完了・T-16）
+- [x] DM / チャンネル両方の送信先で通知が届く（V-2 / V-3）
+      （2026-12-30 実測完了・T-16）
+- [x] 新規メール受信時に自動通知される（連携済みの場合）（V-2 / V-3）
+      （2026-12-30 実測完了・T-16）
+- [x] 通知失敗がメール配信に影響しない（V-5）
+      （2026-12-30 実測完了・T-16）
+- [x] `/help/slack` の手順だけで連携を完了できる（V-8）
+      （2026-12-30 実測完了・T-16・実装者以外（ユーザー）による実機計測）
+- [x] `terraform plan` / `apply` が成功し、既存リソースに意図しない差分がない（T-11）（2026-12-30 実施済み・最終 plan exit=0）
+- [x] `ng test` 全成功 / バンドル 1mb 以下（T-4 / T-17）（2026-12-30 実測: **35/35 成功 / initial 982.37 kB**）
+- [x] `adr/README.md`・（必要なら）`ARCHITECTURE.md` が更新され、本書の状態が「採用」になる（T-18）（2026-12-30 実施済み）
 
 ## 参照
 

@@ -7,8 +7,207 @@
     <span class="sub-toolbar__title">Slack 通知マニュアル</span>
   </mat-toolbar>
 
-  <!-- 本文: Phase 4 で静的コンテンツを実装予定（T-15） -->
   <div class="sub-body">
-    <p>準備中...</p>
+    <mat-card class="manual-card" appearance="outlined">
+      <mat-card-content>
+        <!-- 1. 概要（D-7-1） -->
+        <section class="manual-section" id="overview">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">info</mat-icon>
+            概要
+          </h2>
+          <p>
+            この機能は、この Web アプリ宛に<strong>新規メールを受信すると、Slack へ通知する</strong>ものです。
+            通知先は「アプリとユーザー本人の DM」または「特定のチャンネル」から選べます。
+          </p>
+          <p>
+            通知を有効にするには、まず Slack 側にアプリを作成して Bot Token（<code>xoxb-...</code>）を取得し、
+            この Web アプリの設定画面に登録します。以降の手順（手順 1〜4）に従ってください。
+          </p>
+          <p class="manual-note">
+            ※ 本マニュアルの手順・画面名称は <strong>2026-12-29 時点の Slack UI</strong> に基づいています。
+            Slack 側のアップデートで手順が変わっている場合があります。
+          </p>
+        </section>
+
+        <!-- 2. 前提（D-7-2） -->
+        <section class="manual-section" id="prerequisites">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">checklist</mat-icon>
+            前提
+          </h2>
+          <ul>
+            <li>通知先のワークスペース（Slack チーム）を決めてください。Bot Token は<strong>発行したワークスペースにのみ有効</strong>です（1 連携 = 1 ワークスペース）。</li>
+            <li>そのワークスペースで<strong>アプリを作成・インストールする権限</strong>が必要です。</li>
+            <li>権限が制限されているワークスペースではアプリを作成できないことがあります。その場合は<strong>ワークスペースの管理者に相談</strong>してください（手順 1 のアプリ作成を管理者に依頼するか、管理者が所有するアプリのトークンを使ってください）。</li>
+          </ul>
+        </section>
+
+        <!-- 3. 手順 1: Slack アプリを作成（D-7-3） -->
+        <section class="manual-section" id="step1-create-app">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">1</mat-icon>
+            手順 1: Slack アプリを作成する
+          </h2>
+          <ol class="manual-steps">
+            <li>
+              Slack のワークスペースで <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer">api.slack.com/apps</a>
+              を開き、<strong>[Create New App]</strong> をクリックします。
+            </li>
+            <li>
+              作成方法の選択画面で <strong>[From an app manifest]</strong> を選び、対象のワークスペースを選択します。
+            </li>
+            <li>manifest（アプリ定義）の貼り付け画面で、以下の内容を入力して作成します。</li>
+          </ol>
+          <pre class="manual-code"><code>{{ manifestExample }}</code></pre>
+          <p class="manual-caption">
+            スコープは最小構成です: <code>chat:write</code>（メッセージ投稿）と
+            <code>im:write</code>（ユーザーとの DM を開く）のみが必要です。
+            アプリ名は任意のものを付けてください（通知メッセージの送信元として表示されます）。
+            <code>features.bot_user</code> は bot スコープを宣言する際に必須です
+            （未定義だと <code>OAuth requires bot_user</code> エラーでアプリ作成が拒否されます）。
+          </p>
+        </section>
+
+        <!-- 4. 手順 2: インストールしてトークン取得（D-7-4） -->
+        <section class="manual-section" id="step2-install">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">2</mat-icon>
+            手順 2: アプリをインストールしてトークンを取得する
+          </h2>
+          <ol class="manual-steps">
+            <li>アプリ作成後の画面の左サイドバーから <strong>[Install App]</strong> を開きます。</li>
+            <li><strong>[Install to Workspace]</strong> を押し、必要であれば許可画面で [Allow] を選んでワークスペースにインストールします。</li>
+            <li>インストール完了後に表示される <strong>「Bot User OAuth Token」</strong>（<code>xoxb-</code> で始まる文字列）をコピーします。</li>
+          </ol>
+          <div class="manual-warning">
+            <mat-icon aria-hidden="true">warning</mat-icon>
+            <span>
+              このトークンはアプリとしてワークスペースに投稿できる<strong>秘密の鍵</strong>です。
+              他人と共有しないでください（取り扱いについては「セキュリティ注意」を参照）。
+            </span>
+          </div>
+        </section>
+
+        <!-- 5. 手順 3: 送信先を決める（D-7-5） -->
+        <section class="manual-section" id="step3-destination">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">3</mat-icon>
+            手順 3: 送信先（DM / チャンネル）を決める
+          </h2>
+          <p>通知の届け方を 2 つから選びます。設定画面で「DM」または「チャンネル」を選択し、対応する ID を入力します。</p>
+
+          <h3>方法 A: DM（ダイレクトメッセージ）で受け取る</h3>
+          <ol class="manual-steps">
+            <li>Slack で自分のプロフィールを開き、メニュー（<strong>⋯</strong>）→ <strong>[Copy member ID]</strong> を選びます。</li>
+            <li>取得した member ID（<code>U...</code> で始まる文字列）を設定画面の「送信先 ID」に入力します。</li>
+          </ol>
+          <div class="manual-note">
+            <mat-icon aria-hidden="true">info</mat-icon>
+            <span>
+              ワークスペースの設定により member ID の表示・コピーができない場合があります。
+              その場合は方法 B（チャンネル方式）をご利用ください、または管理者に member ID の取得を依頼してください。
+            </span>
+          </div>
+
+          <h3>方法 B: チャンネルで受け取る</h3>
+          <ol class="manual-steps">
+            <li>通知を受け取りたいチャンネルの入力欄から <strong><code>/invite @アプリ名</code></strong> と入力して送信し、bot をチャンネルに招待します（bot がメンバーでないチャンネルには投稿できません）。</li>
+            <li>チャンネル名を右クリック（またはチャンネルを開いてメニュー）→ <strong>[リンクをコピー]</strong> を選びます。</li>
+            <li>コピーした URL（<code>https://...slack.com/archives/C...</code>）から <code>archives/</code> 以降のチャンネル ID（<code>C...</code>、非公開チャンネルでは <code>G...</code>）を設定画面の「送信先 ID」に入力します。</li>
+          </ol>
+        </section>
+
+        <!-- 6. 手順 4: Web アプリで設定してテスト（D-7-6） -->
+        <section class="manual-section" id="step4-configure">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">4</mat-icon>
+            手順 4: この Web アプリで設定してテストする
+          </h2>
+          <ol class="manual-steps">
+            <li>この Web アプリのメニューアイコン → <strong>[設定]</strong> で設定画面を開きます。</li>
+            <li>「Slack 通知」フォームに、手順 2 でコピーした <strong>Bot Token</strong>、手順 3 で選んだ<strong>送信先</strong>（DM / チャンネル）と<strong>送信先 ID</strong>を入力して <strong>[保存]</strong> を押します。</li>
+            <li>保存に成功するとワークスペース名が表示されます。続けて <strong>[テスト通知]</strong> を押すと、Slack 側にテストメッセージが届くので配信を確認してください。</li>
+          </ol>
+          <p>
+            <button mat-stroked-button color="primary" type="button" (click)="toSettings()">
+              <mat-icon aria-hidden="true">settings</mat-icon>
+              設定画面へ
+            </button>
+          </p>
+        </section>
+
+        <!-- 7. 連携の解除 / 再連携（D-7-7） -->
+        <section class="manual-section" id="uninstall">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">link_off</mat-icon>
+            連携の解除 / 再連携
+          </h2>
+          <ul>
+            <li><strong>Web 側で解除する</strong>: 設定画面の [連携解除] を押すと、この Web アプリからの Slack 通知が停止されます（送信先などの設定も削除されます）。</li>
+            <li><strong>Slack 側で取り消す</strong>: アプリの管理画面（<a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer">api.slack.com/apps</a>）でアプリをアンインストールするとトークンが無効になり、この Web アプリ側では送信が失敗します。完全に停止したい場合は Web 側の [連携解除] もあわせて実行してください。</li>
+            <li><strong>再連携</strong>: 設定画面のフォームにトークンと送信先を再入力して [保存] するだけで上書きできます。トークンは保存後マスク表示のため（再取得不可）、再設定の際は必ず事前にトークンを控えてから操作してください。</li>
+          </ul>
+        </section>
+
+        <!-- 8. トラブルシュート（D-7-8） -->
+        <section class="manual-section" id="troubleshooting">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">build</mat-icon>
+            トラブルシュート
+          </h2>
+          <div class="manual-table-scroll">
+            <table class="manual-table">
+              <thead>
+                <tr>
+                  <th scope="col">エラー / 症状</th>
+                  <th scope="col">原因と対処</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>invalid_auth</code></td>
+                  <td>トークンが無効・取り消し済みです。手順 2 をやり直し、正しい Bot Token を貼り付けてください。Slack 側でアプリをアンインストール済みの場合も発生します。</td>
+                </tr>
+                <tr>
+                  <td><code>not_in_channel</code></td>
+                  <td>bot がチャンネルのメンバーではありません。手順 3 の方法 B 1.（<code>/invite @アプリ名</code>）で bot をチャンネルに招待してください。</td>
+                </tr>
+                <tr>
+                  <td><code>channel_not_found</code></td>
+                  <td>チャンネル ID が正しくありません。URL の <code>archives/</code> 以降（<code>C...</code> / <code>G...</code>）をそのままコピーしてください。非公開チャンネルでは ID が <code>G...</code> になることがあります。</td>
+                </tr>
+                <tr>
+                  <td><code>missing_scope</code></td>
+                  <td>アプリのスコープ不足です。アプリ管理画面の [OAuth &amp; Permissions]（または manifest の編集）で <code>chat:write</code> と <code>im:write</code> が有効か確認し、変更後は<strong>ワークスペースへの再インストール</strong>を行ってください。</td>
+                </tr>
+                <tr>
+                  <td>DM に届かない</td>
+                  <td>ワークスペース設定により bot からの DM が制限されている場合があります。チャンネル方式（手順 3 の方法 B）をお試しください。</td>
+                </tr>
+                <tr>
+                  <td>テスト通知は届くのに新規メールで届かない</td>
+                  <td>設定が保存されているか確認してください（保存済みなら設定画面にワークスペース名が表示されます）。通知のトリガーは「この Web アプリ宛の<strong>新規</strong>メール受信」です。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 9. セキュリティ注意（D-7-9） -->
+        <section class="manual-section" id="security">
+          <h2>
+            <mat-icon aria-hidden="true" class="manual-section__icon">lock</mat-icon>
+            セキュリティ注意
+          </h2>
+          <ul>
+            <li>Bot Token はこの Web アプリのサーバーに保存されます（通信は HTTPS・保存時の暗号化は行われますが、<strong>完全なトークンは画面上で再表示されません</strong>（マスク表示のみ））。</li>
+            <li>トークンを再設定する場合は、Slack 側で再度コピーしてから入力してください。</li>
+            <li>トークンの漏えいを疑う場合や連携を停止したい場合は、Slack 側でアプリのアンインストール（またはトークンの取り消し）を行ってください。無効化されたトークンでは通知は失敗するだけで、メールの配信には影響しません。</li>
+            <li>大勢がいるチャンネルを送信先に選ぶと、そのチャンネルのメンバー全員に差出人・件名などの通知情報が届きます。取り巻きの秘密度に応じて送信先を選んでください。</li>
+          </ul>
+        </section>
+      </mat-card-content>
+    </mat-card>
   </div>
 </div>

@@ -5,7 +5,7 @@
 
 ## 背景
 
-saintsouth.net のメールサービスは既に AWS 上で稼働しており、Terraform で管理する前に
+example-mail.net のメールサービスは既に AWS 上で稼働しており、Terraform で管理する前に
 既存リソースとの差分を把握し、import または再作成の戦略を決定する必要がある。
 このステップでは、あくまで既存リソースを保持する。
 terraform レシピ側の terraform.tfvars を既存リソースに合わせる。（命名規則違反もあるが、既存リソース側を優先）
@@ -43,7 +43,7 @@ terraform レシピ側の terraform.tfvars を既存リソースに合わせる�
 - `ignore_changes` を削除（差分を解消）
 
 ### API Gateway の修正（`infra/apigateway.tf`）
-- `name` を `var.project_name` に変更（既存: `SaintSouthMailService`）
+- `name` を `var.project_name` に変更（既存: `example-mailMailService`）
 - `endpoint_configuration.types = ["EDGE"]` に変更（既存に合わせる）
 - `ignore_changes` を削除
 - Route53 エイリアスを `cloudfront_domain_name` / `cloudfront_zone_id` に変更
@@ -67,7 +67,7 @@ terraform レシピ側の terraform.tfvars を既存リソースに合わせる�
 
 ### tfvars の更新（`infra/terraform.tfvars`）
 ```hcl
-project_name = "SaintSouthMailService"
+project_name = "example-mailMailService"
 
 ses_lambda_role_name = "LambdaHandleReceiveSESMail"
 api_lambda_role_name = "LambdaHandleServiceAsAPIBackend"

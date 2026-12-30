@@ -3,7 +3,7 @@
 ## 概要
 
 SES → SNS → Lambda の配信チェーンが壊れている間、受信メールは
-`s3://mailbox.saintsouth.net/borrowing/` に蓄積されるだけになる。
+`s3://<mailbox-bucket>/borrowing/` に蓄積されるだけになる。
 SES の SNS 通知は**数分で expired となり再試行されない**ため、チェーンを修復しても
 滞留メールは自動では復旧しない。
 
@@ -29,8 +29,8 @@ SES の SNS 通知は**数分で expired となり再試行されない**ため�
   - コンテナ内 AWS CLI は **v1**: `AWS_REGION` 環境変数を読まないため、
     コマンドには **`--region` を明示**する（本ドキュメントの例はすべて明示済み）
 - AWS プロファイル（ホスト `~/.aws/credentials` からコンテナへ引き継がれる）
-  - イベント生成: `551469680497_ReadOnlyAccess`（読み取り専用）
-  - invoke: `551469680497_AdministratorAccess`（書き込み）
+  - イベント生成: `<aws-account-id>_ReadOnlyAccess`（読み取り専用）
+  - invoke: `<aws-account-id>_AdministratorAccess`（書き込み）
 
 すべてリポジトリルートから実行する。
 
@@ -39,14 +39,14 @@ SES の SNS 通知は**数分で expired となり再試行されない**ため�
 ### 0. 滞留メールの確認
 
 ```bash
-AWS_PROFILE=551469680497_ReadOnlyAccess docker compose run --rm --entrypoint sh terraform -c \
-  'aws s3 ls s3://mailbox.saintsouth.net/borrowing/ --recursive --region us-west-2'
+AWS_PROFILE=<aws-account-id>_ReadOnlyAccess docker compose run --rm --entrypoint sh terraform -c \
+  'aws s3 ls s3://<mailbox-bucket>/borrowing/ --recursive --region us-west-2'
 ```
 
 ### 1. 合成 SNS イベントの生成（読み取り専用認証情報で可）
 
 ```bash
-AWS_PROFILE=551469680497_ReadOnlyAccess docker compose run --rm \
+AWS_PROFILE=<aws-account-id>_ReadOnlyAccess docker compose run --rm \
   -v "$PWD/scripts:/scripts:ro" --entrypoint sh terraform -c \
   'python3 /scripts/recover_on_borrowing/build_recover_events.py --region us-west-2 --out /code/recover-events'
 ```
@@ -59,7 +59,7 @@ AWS_PROFILE=551469680497_ReadOnlyAccess docker compose run --rm \
 ### 2. Lambda の invoke（AdministratorAccess が必要）
 
 ```bash
-AWS_PROFILE=551469680497_AdministratorAccess docker compose run --rm --entrypoint sh terraform -c \
+AWS_PROFILE=<aws-account-id>_AdministratorAccess docker compose run --rm --entrypoint sh terraform -c \
   'for f in /code/recover-events/*.json; do echo "== $f"; aws lambda invoke --region us-west-2 --function-name handleReceiveSESMail --payload file://$f /dev/stdout; echo; done'
 ```
 
@@ -69,12 +69,12 @@ AWS_PROFILE=551469680497_AdministratorAccess docker compose run --rm --entrypoin
 
 ```bash
 # borrowing/ が空になっていること（出力なしが期待値）
-AWS_PROFILE=551469680497_ReadOnlyAccess docker compose run --rm --entrypoint sh terraform -c \
-  'aws s3 ls s3://mailbox.saintsouth.net/borrowing/ --recursive --region us-west-2'
+AWS_PROFILE=<aws-account-id>_ReadOnlyAccess docker compose run --rm --entrypoint sh terraform -c \
+  'aws s3 ls s3://<mailbox-bucket>/borrowing/ --recursive --region us-west-2'
 
 # users/<user>/new/ に復旧メールが存在すること
-AWS_PROFILE=551469680497_ReadOnlyAccess docker compose run --rm --entrypoint sh terraform -c \
-  'aws s3 ls s3://mailbox.saintsouth.net/users/kohei/new/ --recursive --region us-west-2 | tail'
+AWS_PROFILE=<aws-account-id>_ReadOnlyAccess docker compose run --rm --entrypoint sh terraform -c \
+  'aws s3 ls s3://<mailbox-bucket>/users/<user>/new/ --recursive --region us-west-2 | tail'
 ```
 
 front アプリに表示されること（DynamoDB メタデータ）も確認する。
@@ -89,10 +89,10 @@ rm -rf infra/recover-events/
 
 | 引数 | デフォルト | 説明 |
 |---|---|---|
-| `--bucket` | `mailbox.saintsouth.net` | メールボックス S3 バケット |
+| `--bucket` | `<mailbox-bucket>` | メールボックス S3 バケット |
 | `--prefix` | `borrowing/` | 滞留メールのプレフィックス |
-| `--topic-arn` | `arn:aws:sns:us-west-2:551469680497:SESReceiveMail` | イベントに埋め込むトピック ARN（参考情報） |
-| `--domain-suffix` | `@saintsouth.net` | 宛先チェック用ドメイン（不一致時は trash/ 行き警告） |
+| `--topic-arn` | `arn:aws:sns:us-west-2:<aws-account-id>:SESReceiveMail` | イベントに埋め込むトピック ARN（参考情報） |
+| `--domain-suffix` | `@<domain>` | 宛先チェック用ドメイン（不一致時は trash/ 行き警告） |
 | `--region` | なし | aws CLI 呼び出しに渡すリージョン |
 | `--out` | `recover-events` | イベント JSON の出力ディレクトリ |
 

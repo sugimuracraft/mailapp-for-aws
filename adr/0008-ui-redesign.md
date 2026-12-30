@@ -439,7 +439,7 @@ Angular Material は導入されているが、画面ごとに使い方がばら
 | ファイル | 内容 |
 |---|---|
 | `front/core/src/environments/environment.development.ts` | `mailAppName: 'example-mail.net'` を追加（6-a）。**gitignore 対象のためコミットされない（ローカルのみ）** |
-| `front/core/src/environments/environment.ts` / `environment.production.ts` / `environment.production-saintsouth.ts` / `environment.production-sugimuracraft.ts` | 同プロパティを追加（6-a。いずれも gitignore 対象）。型整合のため必須（後述の設計判断参照） |
+| `front/core/src/environments/environment.ts` / `environment.production.ts` / `environment.production-<project>.ts` / `environment.production-<old-project>.ts` | 同プロパティを追加（6-a。いずれも gitignore 対象）。型整合のため必須（後述の設計判断参照） |
 | `front/core/src/environments/environment.sample.ts` | 同プロパティを追加（6-a。**git 追跡される唯一の environment ファイル**。README のコピー運用で形状が揃う） |
 | `front/core/src/app/app.component.ts` | `title = environment.mailAppName` 参照に変更。コンストラクタで `document.title` に反映（6-b） |
 | `front/core/src/app/components/auth/signin/signin.component.ts` / `.html` | `protected appName = environment.mailAppName` を追加。テンプレートの固定文字列 → `{{ appName }}`（6-b） |
@@ -450,7 +450,7 @@ Angular Material は導入されているが、画面ごとに使い方がばら
 **設計判断:**
 
 - **プロパティ名**: 依頼文の `$.mailppName` は `mailAppName`（'A' 脱落のタイポと解釈）として採用
-- **6 environment ファイルすべてに追加**: fileReplacements により production ビルドは `environment.production.ts`、karma テストはベースの `environment.ts`（test ビルドには fileReplacements なし）を使うため、development のみに追加すると prod ビルド・テストで型エラー（プロパティ不存在）になる。saintsouth / sugimuracraft / sample のバリアントも、README のコピー運用（バリアント → environment.ts）で形状が揃うよう追加
+- **6 environment ファイルすべてに追加**: fileReplacements により production ビルドは `environment.production.ts`、karma テストはベースの `environment.ts`（test ビルドには fileReplacements なし）を使うため、development のみに追加すると prod ビルド・テストで型エラー（プロパティ不存在）になる。<project> / <old-project> / sample のバリアントも、README のコピー運用（バリアント → environment.ts）で形状が揃うよう追加
 - **値は全ファイル `'example-mail.net'` で統一**: 現状の表示を維持（挙動変更なし）。一元化により、バリアントごとの名称変更は 1 行の修正で可能になる
 - **`index.html` の `<title>`**: HTML は TS を参照できないため JS 読み込み前の静的フォールバックとして維持。AppComponent のコンストラクタで `document.title = environment.mailAppName` を実行時に上書きし、タブタイトルも environment 追従にする
 - **`appName` はコンポーネントごとの `protected` プロパティとして公開**: email-list の既存慣習（`loaded` 等）に準拠。strictTemplates: true でもテンプレートからの protected アクセスは既存の `codeStep`（forgot-password）/ `loaded`（email-list）で動作実証済み。バンドル余裕が小さいため共通コンポーネント / DI トークンへの抽出は不採用（Phase 5-b と同じ判断）
