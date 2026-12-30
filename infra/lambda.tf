@@ -162,6 +162,38 @@ module "api_settings_slack" {
   tags = merge(var.tags, { Name = "${var.project_name}-SettingsSlack" })
 }
 
+# 新規メールの Slack 通知（S3 トリガー。ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）
+#   handleReceiveSESMail から分離: users/<user>/new/ へのオブジェクト配置を
+#   トリガーに通知を送る。Slack の遅延・失敗がメール処理経路（SNS バッチ）に影響しない。
+module "slack_notify" {
+  source = "./modules/lambda"
+
+  function_name = "${var.project_name}-SlackNotify"
+  description   = "S3 の users/*/new/ 配置をトリガーに新規メールの Slack 通知を送る（設定が有効な場合のみ）"
+
+  working_dir        = "${local.lambda_source_dir}/slack-notify"
+  archive_output_dir = local.archive_output_dir
+  handler            = "index.handler"
+
+  runtime               = var.lambda_runtime
+  role_arn              = aws_iam_role.notify_lambda.arn
+  environment_variables = local.common_environment
+  log_retention_days    = var.lambda_log_retention_days
+  timeout               = var.lambda_timeout_notify
+
+  tags = merge(var.tags, { Name = "${var.project_name}-SlackNotify" })
+}
+
+# S3 トリガーの許可（S3 → Lambda）。バケット側の通知設定は s3.tf の
+# aws_s3_bucket_notification.mail が参照する。
+resource "aws_lambda_permission" "s3_invoke_slack_notify" {
+  statement_id  = "AllowExecutionFromS3"
+  action        = "lambda:InvokeFunction"
+  function_name = module.slack_notify.function_name
+  principal     = "s3.amazonaws.com"
+  source_arn    = aws_s3_bucket.mail.arn
+}
+
 # ---------------------------------------------------------------------------
 # Lambda 呼び出し許可（API Gateway → Lambda）
 # ---------------------------------------------------------------------------

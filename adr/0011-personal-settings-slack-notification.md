@@ -100,6 +100,12 @@ B を採用する理由:
 > 注: チャンネルへの投稿は bot がそのチャンネルのメンバーである必要がある（マニュアルに `/invite @AppName` を記載）。
 > `chat:write.public`（参加していない公開チャンネルへの投稿）は MVP では採用しない（スコープ最小化の原則）。
 
+> **トークン種別の制限（2026-12-31 レビュー後修正）**: 保存時に **Bot Token（`xoxb-`）のみ**を受け付ける。
+> User Token（`xoxp-`）は `auth.test` の検証を通過してしまう（チーム情報を返すため）で、
+> 通知が利用者本人の権限・スコープで投稿される（意図しない権限での投稿リスク）ため明示的に拒否する。
+> App-level Token（`xapp-`）はチーム情報を持たないが、同様に入口で拒否する。
+> より良い権限モデルは OAuth v2（方式 C・D-8 の将来課題）だが、MVP では Bot Token 限定を維持する。
+
 #### 利用する Slack API（2026-12-29 に公式ドキュメントで確認済み）
 
 | API | 用途 | スコープ | 備考 |
@@ -139,24 +145,33 @@ B を採用する理由:
     3. マスク済みトークン + teamName + 送信先を返す（完全なトークンは返さない）
 ```
 
-#### システム側: 新規メール受信時
+#### システム側: 新規メール受信時（2026-12-31 改訂: S3 トリガーの別 Lambda に分離）
+
+> ⚠️ 当初実装は `handleReceiveSESMail`（SNS トリガー）の内で通知を送っていたが、
+> レビュー指摘（Slack の応答遅延によるメール配送中断の恐れ）を受け、
+> S3 イベントをトリガーにする別 Lambda へ分離した（「レビュー後修正」節参照）。
 
 ```
 SES → SNS → handleReceiveSESMail
-  moveToUsers(): S3 コピー + DynamoDB Put（既存処理）
-    └─▶ [新規] GetItem settings(user)
-         ├─ 設定なし / 無効 → スキップ
-         └─ 有効 → 通知を送信（best effort）:
-              destinationType=dm      → conversations.open(users=destinationId) → chat.postMessage(D...)
-              destinationType=channel → chat.postMessage(C.../G...)
-              本文: 送信者 / 件名 / 受信日時 + Web アプリへのリンク（/emails/<messageId>）
+  moveToUsers(): S3 コピー（users/<user>/new/<messageId>）+ DynamoDB Put（既存処理のみ）
+       │
+       └─▶ [改訂] S3 イベント通知（users/ プレフィックス・ObjectCreated）
+              → SlackNotify Lambda（<project>-SlackNotify）:
+                 1. users/<user>/new/ 形式のキーのみ処理（read/ 以下等はスキップ）
+                 2. GetItem settings(user) → 設定なし / 無効 → スキップ
+                 3. mail テーブルを messageId で Query しメタデータ取得
+                    （S3 イベントと Put の競合に備え 1 秒間隔・最大 4 回リトライ）
+                 4. 有効 → 通知を送信（best effort）:
+                      destinationType=dm      → conversations.open(users=destinationId) → chat.postMessage(D...)
+                      destinationType=channel → chat.postMessage(C.../G...)
+                      本文: 送信者 / 件名 / 受信日時 + Web アプリへのリンク（/emails/<messageId>）
 ```
 
 **失敗時の扱い（最重要）**: 通知送信は try/catch + タイムアウト（~5 秒、AbortController）で包み、
 **例外を絶対に外に出さない**。
-理由: `handleReceiveSESMail` は SNS トリガーであり、例外を出すとバッチ全体が再試行され、
-メール処理（S3 コピー / Put）が重複する。Slack 側の失敗（トークン失効・チャンネル削除・レート制限等）は
-`console.error` でログのみに留め、メール配信の成功・失敗に影響させない。
+理由: SlackNotify の失敗は通知の欠落・重複にとどまり、メール配信には影響しない
+（S3 イベント発火時点でメール処理は完了している）。Slack 側の失敗（トークン失効・チャンネル削除・
+レート制限等）は `console.error` でログのみに留め、メール配信の成功・失敗に影響させない。
 
 ### D-4. 設定の保管: 新 DynamoDB テーブル `<project>-settings`
 
@@ -213,7 +228,9 @@ Item 例:
   > （`api_methods` local にエントリを追加するだけ）。
 - **IAM**:
   - `api_lambda` ロール: settings テーブルへの `dynamodb:GetItem / PutItem / DeleteItem` を追加。
-  - `ses_lambda` ロール（handle_receive_ses_mail ポリシー）: settings テーブルへの `dynamodb:GetItem` を追加。
+  - ~~`ses_lambda` ロール: settings テーブルへの `dynamodb:GetItem`~~ → **2026-12-31 改訂で削除**
+    （通知は SlackNotify Lambda が担当。settings テーブルへのアクセスは dedicated の `notify_lambda` ロール
+    （mail テーブル Query + settings GetItem の最小権限）と `api_lambda` のみ）。
   - Slack API の呼び出しは Lambda からの HTTPS egress（VPC 外のため追加設定不要）。
 - **APIGW**: `settings` / `slack` / `test` リソース + 4 メソッド + CORS（OPTIONS）を追加。
   ⚠️ 既存 `aws_api_gateway_method.this` の `request_parameters` は `each.key == "list"` の三項演算子分岐になっているため、
@@ -234,6 +251,14 @@ Subject: <subject>
 - `receivedAt` は JST 表記に整形する（`toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })`）。
 - プレーンテキスト（mrkdwn）とする。Block Kit は MVP では採用しない（簡潔さ優先。後で強化可能）。
 - 件名は長文化防止に先頭 ~100 文字へ切り詰める。
+- **エスケープ（2026-12-31 改訂）**: `from` / `subject` は信頼できない入力であり、外部の送信者が
+  件名でチャンネル全体へのメンション（`<!channel>` / `<!everyone>`）や偽装リンク
+  （`<http://...|Google>`）を挿入できる。メッセージへの埋め込み前に以下を適用する:
+  - 制御文字 / 改行の除去（メッセージ構造の破壊を防ぐ）
+  - `&` `<` `>` → `&amp;` `&lt;` `&gt;`（Slack 公式エスケープ。リンク・特殊メンションの解釈を無効化）
+  - `@` の直後にゼロ幅スペース（U+200B）を插入し、`@channel` / `@here` / `@user` が
+    メンションとして解釈されるのを防ぐ（表示は変わらない）
+  - 件名の切り詰め（~100 文字）は**エスケープ前**に行う（エスケープ後に切ると実体文字参照を途中で切るため）。
 
 ### D-7. マニュアルページ（`/help/slack`）
 
@@ -589,6 +614,94 @@ POST test → 400 not configured / DELETE → 200）。他 3 Lambda（list / ret
 `ok` フラグだけでなく**利用する必須フィールドの存在使用前検証**すること。
 また、未処理例外を明示的エラー + ログ化しておけば、原因は再試行 1 回で特定できた。
 
+#### レビュー後修正（2026-12-31）: ADR-0011 へのレビュー指摘への対応
+
+commit 8a254ba に対して外部レビュー（深刻度: 中程度）がなされた。各指摘への対応:
+
+| 指摘 | 判断 | 対応 |
+|---|---|---|
+| 本番インフラと秘密情報の変更 | リスクを承知で許容（検証十分） | 変更なし |
+| 通知遅延によるメール処理の中断 | **アーキテクチャ修正** | 通知を S3 `users/*/new/` 配置トリガーの別 Lambda（`SlackNotify`）に分離（D-3 改訂） |
+| 件名による Slack 記法の挿入 | **修正** | `from` / `subject` のエスケープ（D-6 改訂）: 制御文字除去 + `&` `<` `>` エスケープ + `@` 直後ゼロ幅スペース |
+| Bot Token 以外の保存 | **修正** | 保存時に `xoxb-` prefix を強制（D-2 改訂）。User Token（`xoxp-`）は `auth.test` を通過し利用者本人の権限で投稿されてしまう実問題があった |
+
+**変更内容**:
+
+1. **新 Lambda `<project>-SlackNotify`**（`lambda-functions/slack-notify/index.mjs`）:
+   メールバケットの S3 イベント通知（`users/` プレフィックス・ObjectCreated）でトリガー。
+   `users/<user>/new/<messageId>` 形式のキーのみ処理し、settings が有効なら通知を送る。
+   S3 イベントは CopyObject 直後に発火し DynamoDB Put はその後になるため競合があり、
+   messageId でのリトライ探索（1 秒間隔・最大 4 回）でメタデータを取得する。best effort（例外を投げない）。
+2. **`handle-receive-ses-mail/index.mjs`**: 通知コード（slackApi / notifySlack / 残り時間バジェット）を全削除。
+   「Slack の遅延 → SNS 再試行 → メール処理重複」のリスクが構造的に消滅した。
+3. **`api/settings/slack.mjs`**: `xoxb-` prefix 以外は 400 で拒否（`xoxp-` / `xapp-` 含む）。
+4. **infra**: `aws_s3_bucket_notification.mail`（filter_prefix=`users/`）+
+   `aws_lambda_permission.s3_invoke_slack_notify` + dedicated ロール `notify_lambda`
+   （最小権限: mail テーブル Query + settings GetItem のみ・S3 アクセス不要）+
+   `lambda_timeout_notify`（既定 30 秒）。ses_lambda ロールの settings GetItem statement を削除。
+   S3 フィルタルールではパス途中の `new` を表現できないため、`read/` 以下のイベントは
+   Lambda 側でスキップする（retrieve の既読化移動でも発火するが無害）。
+5. **検証**: 3 Lambda の `node --check`（front コンテナ内）成功・`terraform validate` 成功。
+   ⚠️ デプロイ後の E2E（新規メール受信での通知配信・`xoxp-` トークンの 400 拒否・
+   read/ 移動時のスキップ）は未実施。apply 後に V-2 / V-3 / V-5 の再確認すること。
+
+**教訓**: 外部入力（件名・送信者）を第三者サービスのメッセージ形式に埋め込む際は、
+その形式の記法（Slack の場合は mrkdwn）のエスケープ / 無効化を必ず検討すること。
+また「短いタイムアウトのバッチ関数内でのインライン実行」は、付随処理（通知等）の遅延を
+本体処理と結合させやすい。イベントトリガーによる分離で構造的に切り離せるか検討する。
+
+#### レビュー後修正2（2026-12-31）: API エラー応答から内部例外詳細を除く
+
+レビューで「保存失敗時の応答に DynamoDB の `e.message`（テーブル名 / IAM ARN を含み得る）を
+そのまま返している」ことを指摘された（分離プローブで実測確認済み）。
+
+**修正**（`api/settings/slack.mjs`）:
+
+1. `handlePut` の 500: `Failed to save settings. (${e.message})` →
+   **固定メッセージのみ**（`Failed to save settings. (please retry later)`）。
+   詳細は従来どおり `console.error` でサーバー側（CloudWatch Logs）にのみ記録する。
+2. `handleTest` の 400: `(${e.message})` を**Slack エラーコード（小文字 snake_case・
+   例: `channel_not_found` / `not_in_channel`）のみ透過**に変更。
+   V-3 で意図している「Slack 側エラーの明確な表示」UX は維持しつつ、
+   それ以外の例外詳細（ネットワーク例外等）は応答へ含めない。
+
+`slack-notify/index.mjs` の `console.error` はログのみで HTTP 応答を持たないため対象外。
+フロント（`settings.component.ts` の `showError`）は message をそのまま snackbar 表示する
+ため、固定メッセージへの変更で互換性は保たれる。
+
+**学習事項**: 内部例外の詳細は応答へ返さず、サーバー側だけに記録する。
+API のエラーレスポンスには固定メッセージ（または公開 API のエラーコードという
+意図的に透過させる許可リスト）のみを使う。
+
+#### レビュー後修正3（2026-12-31）: 設定画面の競合ガード（初回取得待ち・保存/解除の相互排除）
+
+レビューで設定画面（`settings.component.ts` / `.html`）の 2 つの競合を指摘された。
+いずれもソース抽出した限定プローブで再現確認済み（実際の保存は取り消されず、再読み込みで表示回復）。
+
+1. **初回取得が完了するまで保存を開始しない**:
+   初回 GET の待機中もフォームが有効なら保存できたため、PUT 成功後に古い
+   `{configured:false}` が到着すると保存済みの表示が未連携に上書きされ、
+   テスト通知ボタンが消える。
+   → `saveSlack()` に `!this.loaded` ガードを追加し、保存ボタンの無効条件にも
+   `!loaded` を追加。取得失敗時は既存処理（error ハンドラ）が `loaded = true`
+   にするため、その後の保存は可能。
+2. **保存と解除を相互に禁止する**:
+   保存中でも解除が許可されていたため、解除成功後に待機中の保存が完了すると
+   削除した設定が再作成され、連携がユーザーの意図に反して有効になる。
+   → `saveSlack()` に `this.deleting`、`deleteSlack()` に `this.saving` を追加。
+   対応するボタン（保存 / 連携解除トリガー / 確認画面の「解除する」）の無効条件も
+   同期させた（「キャンセル」は安全操作のため `deleting` のみで従来どおり）。
+
+**検証**: `settings.component.spec.ts` に競合ガードのテストを 5 件追加
+（モック `SettingsService` + 制御可能な Subject: 初回取得完了前の保存ボタン無効 /
+PUT 未送信・完了後は送信 / 保存中の解除ブロック / 解除中の保存ブロック /
+保存中の「連携解除」ボタン無効）。`ng test` **40/40 成功**（front コンテナ内実測）。
+
+**学習事項**: 「非同期の初回取得」と「ユーザー操作による更新」が並行する画面では、
+取得完了前の更新操作をブロックする（または応答の新旧を判定する）ガードが必要。
+また、同じリソースに対する「作成/更新」と「削除」は相互排除し、待機中の操作が
+他方の結果を覆さないようにする（Last-write-wins の暗黙的な順序付けを避ける）。
+
 ## 検証すべき点
 
 > 2026-12-30: V-1〜V-8 すべてユーザー実測による確認済み（T-16 完了）。
@@ -656,15 +769,16 @@ CloudWatch Logs のいずれにも完全トークンは出ない）
 
 | リスク | 影響 | 対策 |
 |---|---|---|
-| Bot Token の漏えい（DynamoDB 保管） | 第三者が App としてワークスペースに投稿できる | API マスク / IAM 最小権限 / SSE at-rest。ユーザーは Slack 側アンインストールで取り消し可（マニュアル記載）。KMS は将来課題（D-8） |
-| 通知送信の失敗が SNS 再試行を引き起こす | メール処理の重複 + 通知重複 | **例外を投げない**（D-3）。ログのみ。リトライキューは将来課題 |
+| Bot Token の漏えい（DynamoDB 保管） | 第三者が App としてワークスペースに投稿できる | API マスク / IAM 最小権限 / SSE at-rest。ユーザーは Slack 側アンインストールで取り消し可（マニュアル記載）。KMS は将来課題（D-8）。保存時に `xoxb-` 限定（User Token 等による意図しない権限での投稿を防止・2026-12-31） |
+| 通知送信の失敗（Slack 側障害・遅延） | 通知の欠落・重複 | **S3 トリガーの別 Lambda に分離**（2026-12-31 改訂）: メール処理経路（SNS バッチ）に影響しない。best effort + ログのみ。リトライキューは将来課題 |
+| S3 イベントと DynamoDB Put の競合（メタデータ未登録） | 通知を送れない | SlackNotify 側で messageId を 1 秒間隔・最大 4 回リトライ探索。見つからなければ断念してログ（メール配信には影響しない） |
 | ワークスペース側でアプリ作成 / bot DM が制限されている | ユーザーが連携を完了できない | マニュアルに「管理者への相談」を記載。失敗時に実行可能なエラーメッセージを表示 |
 | member ID の取得が難しい（ワークスペース設定依存） | DM 設定のつまずき | マニュアルに代替手順（チャンネル方式 / 管理者依頼）を記載。会話ピッカーは将来課題 |
 | Slack API のレート制限 / 障害 | 通知の遅延・失敗 | best effort + ログ。メール volume は低くリスク小。リトライキューは将来課題 |
 | apigateway.tf の `request_parameters` 三項演算分岐 | 新メソッドに `path.messageId=true` が誤適用され 400 | T-8 でメソッド別マップへリファクタ（⚠️ D-5） |
 | バンドルサイズ増加（MatMenu 等） | 1mb error budget への接近 | 現状 ~106kB 余裕。T-17 で実測確認（MatMenu は数 kB） |
 | Slack UI / 仕様の変更 | マニュアルの陳腐化・API 挙動変化 | マニュアルに確認日（2026-12-29）を明記。V-8 で再検証項目とする |
-| SNS バッチ再試行による通知重複（既存のメール重複と同種） | 同一メールの通知が複数回 | MVP では許容（既存動作と同じクラス）。冪等化は将来課題 |
+| S3 イベント通知の再試行による通知重複 | 同一メールの通知が複数回 | MVP では許容（既存動作と同じクラス）。冪等化は将来課題 |
 
 ## 完了条件（Definition of Done）
 

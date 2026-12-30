@@ -6,7 +6,7 @@ import {
     S3Client,
 } from '@aws-sdk/client-s3';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { GetCommand, PutCommand, DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { PutCommand, DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 
 const s3Client = new S3Client({region: process.env['S3_REGION']});
 const dynamodbClient = new DynamoDBClient({});
@@ -19,100 +19,13 @@ const TRUSH_PREFIX = 'trash/';
 const USERS_PREFIX = 'users/';
 
 const tableName = process.env['DYNAMODB_TABLE_NAME'];
-// Slack 通知（ADR-0011 D-3 / D-6）。未設定時は通知をスキップする。
-const settingsTableName = process.env['DYNAMODB_SETTINGS_TABLE_NAME'];
-const webAppUrl = process.env['WEB_APP_URL'];
 
-const SLACK_API_BASE = 'https://slack.com/api';
-const SLACK_TIMEOUT_MS = 5000;
+// 注: Slack 通知はこの関数では行わない（ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）。
+//   users/<user>/new/ へのオブジェクト配置をトリガーに別 Lambda（SlackNotify）が通知する。
+//   SNS トリガーの受信処理内で Slack を呼ぶと、応答遅延によるメール配送中断・
+//   再試行時の処理重複のリスクがあるため分離した。
 
-/**
- * Slack API を呼ぶ（AbortController でタイムアウト）。失敗時は例外を投げる。
- * 呼び出し側は notifySlack() で必ず握りつぶすこと。
- */
-const slackApi = async (method, botToken, payload, timeoutMs) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        const res = await fetch(`${SLACK_API_BASE}/${method}`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${botToken}`,
-                'Content-Type': 'application/json; charset=utf-8',
-            },
-            body: JSON.stringify(payload),
-            signal: controller.signal,
-        });
-        return await res.json();
-    } finally {
-        clearTimeout(timer);
-    }
-};
-
-// 通知メッセージの整形（ADR-0011 D-6）。件名は長文化防止に先頭 ~100 文字へ切り詰める。
-const buildNotificationText = (mail) => {
-    const subject = (mail.commonHeaders.subject || '(no subject)').slice(0, 100);
-    const receivedAt = new Date(mail.timestamp).toLocaleString('ja-JP', {timeZone: 'Asia/Tokyo'});
-    return [
-        '📬 新しいメールが届きました',
-        `From: ${mail.commonHeaders.returnPath || ''}`,
-        `Subject: ${subject}`,
-        `受信: ${receivedAt}`,
-        `詳細: ${webAppUrl}/emails/${mail.messageId}`,
-    ].join('\n');
-};
-
-/**
- * 新規メール受信の Slack 通知を送る（best effort。ADR-0011 D-3）。
- * ⚠️ 例外を絶対に外に出さない: handleReceiveSESMail は SNS トリガーであり、
- * 例外を出すとバッチ全体が再試行されメール処理（S3 コピー / Put）が重複する。
- * Slack 側の失敗（トークン失効・チャンネル削除・レート制限等）は console.error のみ。
- * @param {number} timeoutMs Slack 呼び出しの残り時間バジェット（0 以下ならスキップ）
- */
-const notifySlack = async (user, mail, timeoutMs) => {
-    if (!settingsTableName || !webAppUrl) {
-        return;
-    }
-    if (timeoutMs <= 0) {
-        // Lambda の残り時間が不足。タイムアウト → SNS 再試行 → メール処理重複になるため送信しない。
-        console.info(`slack notification skipped for ${user} (not enough remaining time).`);
-        return;
-    }
-    try {
-        const data = await docClient.send(
-            new GetCommand({
-                TableName: settingsTableName,
-                Key: {user},
-            })
-        );
-        const slack = data.Item?.slack;
-        if (!slack || !slack.enabled) {
-            return; // 未連携 / 無効 → スキップ
-        }
-        let channel = slack.destinationId;
-        if (slack.destinationType === 'dm') {
-            const open = await slackApi('conversations.open', slack.botToken, {users: slack.destinationId}, timeoutMs);
-            if (!open.ok) {
-                throw new Error(open.error || 'conversations.open_failed');
-            }
-            channel = open.channel.id;
-        }
-        const post = await slackApi('chat.postMessage', slack.botToken, {channel, text: buildNotificationText(mail)}, timeoutMs);
-        if (!post.ok) {
-            throw new Error(post.error || 'chat.postMessage_failed');
-        }
-        console.info(`slack notification sent to ${user}.`);
-    } catch (e) {
-        console.error(`slack notification failed for ${user}: ${e && e.message ? e.message : e}`);
-    }
-};
-
-// Lambda の残り時間から Slack 呼び出しのバジェットを算出する（末尾 1 秒は予約）。
-const slackTimeoutBudget = (context) => {
-    return Math.min(SLACK_TIMEOUT_MS, context.getRemainingTimeInMillis() - 1000);
-};
-
-const processMessageAsync = async (record, context) => {
+const processMessageAsync = async (record) => {
     // see: https://docs.aws.amazon.com/ja_jp/ses/latest/dg/receiving-email-notifications-contents.html
 
     const message = JSON.parse(record.Sns.Message);
@@ -144,7 +57,7 @@ const processMessageAsync = async (record, context) => {
     }
 
     // delivery message to destinations.
-    await moveToUsers(message, destinations, context);
+    await moveToUsers(message, destinations);
     return await Promise.resolve(record);
 };
 
@@ -202,7 +115,7 @@ const moveToTrash = async (message) => {
     );
 };
 
-const moveToUsers = async (message, destinations, context) => {
+const moveToUsers = async (message, destinations) => {
     for (const destination of destinations) {
         let user = destination.replace(mailDomainNameSuffix, ''); // remove domain part.
         user = user.split(usernameDelimiter)[0]; // remove alias.
@@ -228,8 +141,7 @@ const moveToUsers = async (message, destinations, context) => {
             })
         );
         console.info(`delivered to ${destination}.`);
-        // 新規メール確定（Put 成功後）の Slack 通知。best effort で例外を投げない（ADR-0011 D-3）。
-        await notifySlack(user, message.mail, slackTimeoutBudget(context));
+        // Slack 通知は行わない: users/<user>/new/ への配置をトリガーに SlackNotify Lambda が送信する（ADR-0011 D-3 改訂）。
     }
     console.log(JSON.stringify({
         message: 'delete object from "borrowing"',
@@ -244,8 +156,8 @@ const moveToUsers = async (message, destinations, context) => {
     );
 };
 
-export const handler = async (event, context) => {
-    const promises = event.Records.map(record => processMessageAsync(record, context));
+export const handler = async (event) => {
+    const promises = event.Records.map(record => processMessageAsync(record));
     await Promise.all(promises);
 
     const response = {

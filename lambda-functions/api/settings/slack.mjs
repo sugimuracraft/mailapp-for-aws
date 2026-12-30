@@ -132,6 +132,13 @@ const handlePut = async (user, event) => {
     if (!DESTINATION_TYPES.includes(destinationType)) {
         return response(400, { message: `destinationType must be one of: ${DESTINATION_TYPES.join(', ')}.` });
     }
+    // Bot Token（xoxb-）のみ受け付ける（ADR-0011 D-2 / レビュー後修正 2026-12-31）。
+    //   User Token（xoxp-）は auth.test がチーム情報を返すため検証を通過してしまい、
+    //   通知が利用者本人の権限・スコープで投稿される（意図しない権限での投稿リスク）。
+    //   App-level Token（xapp-）はチーム情報を持たないが、入口で明示的に拒否する。
+    if (!botToken.startsWith('xoxb-')) {
+        return response(400, { message: 'Only Slack Bot Token (xoxb-...) is supported. (check the token)' });
+    }
     // トークン検証 + ワークスペース名の取得。invalid_auth 等なら保存しない（ADR-0011 D-3）。
     let auth;
     try {
@@ -170,8 +177,10 @@ const handlePut = async (user, event) => {
         );
     } catch (e) {
         // DynamoDB 書き込みの失敗を未処理例外（502）にしない。
+        // 詳細（テーブル名 / IAM ARN 等を含み得る）はサーバー側のログにのみ記録する。
         console.error(`failed to save slack settings for ${user}: ${e.message}`);
-        return response(500, { message: `Failed to save settings. (${e.message})` });
+        // 応答には固定メッセージのみを返す（内部例外詳細の漏えい防止・レビュー後修正 2026-12-31）。
+        return response(500, { message: 'Failed to save settings. (please retry later)' });
     }
     console.info(`slack settings saved for ${user} (team: ${auth.team}).`);
     return response(200, toPublicSettings(slack));
@@ -199,8 +208,12 @@ const handleTest = async (user) => {
             'メール受信サービスのテスト通知です。\nこのメッセージが届いていれば、Slack 連携は正常に動作しています。'
         );
     } catch (e) {
+        // 詳細はサーバー側のログにのみ記録する。
         console.error(`slack test notification failed for ${user}: ${e.message}`);
-        return response(400, { message: `Failed to send test notification. (${e.message})` });
+        // 応答には Slack エラーコード（小文字 snake_case・例: channel_not_found / not_in_channel）のみ
+        // 透過させ、その他の例外詳細（内部情報の漏えい防止）は含めない（レビュー後修正 2026-12-31）。
+        const code = typeof e.message === 'string' && /^[a-z_]+$/.test(e.message) ? ` (${e.message})` : '';
+        return response(400, { message: `Failed to send test notification.${code}` });
     }
     return response(200, { sent: true });
 };

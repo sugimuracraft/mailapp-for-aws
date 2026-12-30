@@ -15,9 +15,11 @@ AWS 上で動作し、Cognito 認証付きの Web UI から着信メールを閲
                  ▼
             Lambda: handleReceiveSESMail
                  │ スパム/ウイルス判定 → users/<user>/new/ に振り分け
-                 │ （新規メール確定後・設定済みなら）Slack 通知（best effort）──> Slack API
                  ▼
        S3 (メール本文) + DynamoDB (メタデータ)
+                 │
+                 └─ S3 イベント通知 (users/ prefix・ObjectCreated)
+                      → Lambda: SlackNotify（設定済みなら）Slack 通知（best effort）──> Slack API
                  ▲                    ▲
 API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete + settings/slack)
                  ▲                            │ settings テーブル（Slack 連携設定）
@@ -38,7 +40,8 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete + setti
 
 | ファイル | 名前 | 説明 |
 |---|---|---|
-| `handle-receive-ses-mail.mjs` | handleReceiveSESMail (SNS トリガー) | SES 受信通知を処理。ドメイン不一致・スパム/ウイルス検知のメールは `trash/` へ移動。正常メールは `users/<user>/new/<messageId>` として S3 にコピーし、DynamoDB にメタデータを Put。ユーザー名のエイリアスは `USERNAME_DELIMITER` で切り出し。**Put 成功後**に settings テーブルを参照し、Slack 連携が有効なら通知を送信（best effort: try/catch + 残り時間バジェット内での送信。例外を投げず SNS 再試行 → メール処理重複を防止。ADR-0011 D-3） |
+| `handle-receive-ses-mail/index.mjs` | handleReceiveSESMail (SNS トリガー) | SES 受信通知を処理。ドメイン不一致・スパム/ウイルス検知のメールは `trash/` へ移動。正常メールは `users/<user>/new/<messageId>` として S3 にコピーし、DynamoDB にメタデータを Put。ユーザー名のエイリアスは `USERNAME_DELIMITER` で切り出し。**Slack 通知は行わない**（ADR-0011 D-3 改訂: 下記 SlackNotify Lambda が S3 イベントで担当） |
+| `slack-notify/index.mjs` | `<project>-SlackNotify` (S3 トリガー) | メールバケットの `users/` プレフィックス ObjectCreated をトリガーに新規メールを通知（ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）。`users/<user>/new/<messageId>` 形式のみ処理し、settings が有効なら送信。S3 イベントと DynamoDB Put の競合に備え messageId をリトライ探索（1 秒間隔・最大 4 回）。`from` / `subject` は Slack mrkdwn をエスケープ（D-6）。best effort: 例外を投げず、失敗は通知の欠落・重複のみ（メール配信に影響しない） |
 | `api/emails/list.mjs` | ExampleMailService-ListEmails | Cognito Authorizer の claims（AWS_PROXY 形式: `requestContext.authorizer.claims.email`）からユーザーを特定し、DynamoDB を Query（50件/降順、`k` クエリパラメータ = ExclusiveStartKey でページング） |
 | `api/emails/retrieve.mjs` | ExampleMailService-RetrieveEmail | GSI `messageId-index` で検索 → S3 から本文取得 → 未読 (`new`) なら `read` にステータス更新＆S3 上移動（Copy+Delete） |
 | `api/emails/delete.mjs` | ExampleMailService-DeleteEmail | DynamoDB レコードと S3 オブジェクトを削除 |
@@ -59,7 +62,7 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete + setti
 
 - 主キー: `user` (S) のみ（Cognito email のローカルパート。mail テーブルと同じキー方式）
 - 属性: `slack` ネスト object（`enabled` / `botToken`（⚠️ 秘密・API レスポンスにはマスクのみ）/ `teamId` / `teamName` / `destinationType`（`dm` | `channel`）/ `destinationId` / `updatedAt`）。将来の通知種はネスト object 追加で拡張可能
-- アクセス: api_lambda（Get/Put/Delete）/ ses_lambda（Get のみ）。機能ごとにネスト object とする
+- アクセス: api_lambda（Get/Put/Delete）/ notify_lambda（Get のみ。SlackNotify Lambda 用・ADR-0011 D-3 改訂）。機能ごとにネスト object とする
 
 ### S3
 
@@ -78,7 +81,9 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete + setti
 - 全 API Lambda が Cognito Authorizer の claims（AWS_PROXY 形式: `requestContext.authorizer.claims.email`。旧マッピングテンプレート形式 `event.context.email` は後方互換フォールバックとして残存）でユーザーを特定
 - `@example-mail.net` ドメイン検証と他ユーザーのメールへのアクセス拒否（ownership check）を実施
 - settings テーブルは PK=user によりユーザー間分離（自分以外の設定を読めない。cross-access は設計上不可）
-- Slack Bot Token は DynamoDB の SSE（at-rest）で保管し、API レスポンスにはマスクのみ返す（ADR-0011 D-4）
+- Slack Bot Token は DynamoDB の SSE（at-rest）で保管し、API レスポンスにはマスクのみ返す（ADR-0011 D-4）。保存時は `xoxb-`（Bot Token）のみ受け付け、User Token（`xoxp-`）等による本人権限での投稿を防止（ADR-0011 D-2 改訂）
+- Slack 通知の `from` / `subject` は mrkdwn エスケープを適用し、件名経由のメンション / 偽装リンクを無効化（ADR-0011 D-6 改訂）
+- API エラー応答には内部例外の詳細を含めない（保存失敗 500 は固定メッセージのみ。テスト通知 400 は Slack エラーコード（小文字 snake_case）のみ透過）。詳細は CloudWatch Logs にのみ記録（ADR-0011 レビュー後修正2）
 - フロントは `authGuard` + `auth.interceptor` で ID トークンを API Gateway に付与
 - Cognito の email はメールアドレスそのもの（`<user>@example-mail.net`）で、ユーザー名は email のドメイン部を除いたもの
 

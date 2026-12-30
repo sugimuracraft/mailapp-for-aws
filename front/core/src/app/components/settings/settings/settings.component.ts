@@ -105,7 +105,13 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   /** Slack 連携の保存（PUT）。invalid_auth 等は保存されない（D-3）。 */
   protected saveSlack(): void {
-    if (this.slackForm.invalid || this.saving) {
+    // !loaded: 初回取得が完了するまで保存を開始しない（レビュー後修正3・2026-12-31）。
+    //   待機中の初回 GET が PUT 成功後に古い {configured:false} を返すと、
+    //   保存済みの表示が未連携に上書きされテスト通知ボタンが消える。
+    //   取得失敗時は error ハンドラで loaded = true になるため、その後の保存は可能。
+    // deleting: 連携解除と相互排除（レビュー後修正3・2026-12-31）。
+    //   解除成功後に待機中の保存が完了すると、削除した設定が再作成される。
+    if (this.slackForm.invalid || this.saving || this.deleting || !this.loaded) {
       return;
     }
     const { botToken, destinationType, destinationId } = this.slackForm.value;
@@ -159,7 +165,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   /** Slack 連携の解除（DELETE）。 */
   protected deleteSlack(): void {
-    if (this.deleting) {
+    // saving: 保存と相互排除（レビュー後修正3・2026-12-31）。
+    //   保存中でも解除を開始すると、待機中の保存が解除成功後に完了して
+    //   削除した設定が再作成される（連携がユーザーの意図に反して有効になる）。
+    if (this.deleting || this.saving) {
       return;
     }
     this.deleting = true;

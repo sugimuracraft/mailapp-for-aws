@@ -59,7 +59,7 @@
             <div class="slack-confirm">
               <p>連携を解除しますか？新規メールの Slack 通知は停止されます。</p>
               <div class="slack-confirm__actions">
-                <button mat-flat-button color="warn" type="button" [disabled]="deleting" (click)="deleteSlack()">
+                <button mat-flat-button color="warn" type="button" [disabled]="deleting || saving" (click)="deleteSlack()">
                   {{ deleting ? '解除中...' : '解除する' }}
                 </button>
                 <button mat-button type="button" [disabled]="deleting" (click)="cancelDeleteSlack()">キャンセル</button>
@@ -67,7 +67,8 @@
             </div>
           } @else {
             <div class="settings-actions">
-              <button mat-stroked-button color="warn" type="button" (click)="askDeleteSlack()">連携解除</button>
+              <!-- 保存中は解除フローを開始しない（保存と解除の相互排除・レビュー後修正3） -->
+              <button mat-stroked-button color="warn" type="button" [disabled]="saving" (click)="askDeleteSlack()">連携解除</button>
             </div>
           }
         } @else {
@@ -103,7 +104,8 @@
           </mat-form-field>
 
           <div class="settings-actions">
-            <button mat-flat-button color="primary" type="submit" [disabled]="slackForm.invalid || saving">
+            <!-- 保存ボタン: 初回取得完了前（!loaded）・保存中・解除中は無効（レビュー後修正3） -->
+            <button mat-flat-button color="primary" type="submit" [disabled]="slackForm.invalid || saving || deleting || !loaded">
               {{ saving ? '保存中...' : (slackSettings?.configured ? '更新を保存' : '保存') }}
             </button>
             @if (slackSettings?.configured) {
