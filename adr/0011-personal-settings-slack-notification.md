@@ -1,7 +1,7 @@
 # ADR: 個人設定（メニュー）と Slack 通知機能
 
 - 日付: 2026-12-29
-- 状態: **採用（Phase 1〜5 実施済み・T-16 E2E 実測完了・2026-12-30）**
+- 状態: **採用（Phase 1〜5 実施済み・T-16 E2E 実測完了・2026-12-30。2026-12-31 改訂（レビュー後修正）+ apply 後再検証 完了）**
 - スコープ:
   1. **個人設定**: ログイン後のメニューアイコン追加、ログアウトのメニューへの移動、設定画面へのリンク
   2. **Slack 通知機能**: 連携設定の入力・編集・解除、新規メール受信時の Slack 通知
@@ -643,7 +643,7 @@ commit 8a254ba に対して外部レビュー（深刻度: 中程度）がなさ
    S3 フィルタルールではパス途中の `new` を表現できないため、`read/` 以下のイベントは
    Lambda 側でスキップする（retrieve の既読化移動でも発火するが無害）。
 5. **検証**: 3 Lambda の `node --check`（front コンテナ内）成功・`terraform validate` 成功。
-   ⚠️ デプロイ後の E2E は未実施。apply 後に以下を再確認すること（「検証すべき点」参照）:
+   ✅ デプロイ後の E2E 再検証は完了済み（2026-12-31・ユーザー実測、「検証すべき点」参照）:
    **V-1**（`xoxp-` の 400 拒否）/ **V-2 / V-3**（SlackNotify 経路での通知配信）/
    **V-5**（新アーキテクチャでの失敗分離）/ **V-9**（`read/` 移動時のスキップ等の S3 トリガー挙動）。
 
@@ -761,8 +761,8 @@ Limit は Filter より先 / LastEvaluatedKey セマンティクス / receivedAt
 全成功**: 旧実装でのバグ再現（6 件目が null）/ 新実装で 6 件目が見つかり GSI クエリ 1 回で
 完了 / ユーザー間 messageId 衝突時の正しいユーザー照合 / ページをまたぐ検索（pageSize=2・
 対象は最終ページ）/ 未検出時の無通知 + エラーログ / read/ スキップ。`node --check` と
-`terraform validate` も成功。⚠️ AWS 実環境での測定ではないため、apply 後の実機再確認が必要
-（V-9 参照）。
+`terraform validate` も成功。⚠️ プローブ自体は AWS 実環境での測定ではないが、apply 後の
+実機再検証は実施済み（2026-12-31・V-9 参照）。
 
 **学習事項**: DynamoDB の `Limit` は FilterExpression より**先に**適用される — Limit と
 フィルターを組み合わせると、無関係なデータで検索範囲が切り詰められる罠がある。
@@ -774,12 +774,13 @@ LastEvaluatedKey でページングするか、フィルターが不要な設計
 > 2026-12-30: V-1〜V-8 すべてユーザー実測による確認済み（T-16 完了）。
 > 個別の実測詳細は各節のinline メモを参照。
 >
-> ⚠️ **2026-12-31 改訂（レビュー後修正: S3 トリガー分離 / `xoxb-` 限定 / エラー応答の固定化）により、
-> apply 後の再確認が必須**:
-> - **V-1**: `xoxp-`（User Token）の 400 拒否（未実施・新規項目）
-> - **V-2 / V-3**: 通知配信が SlackNotify Lambda（S3 トリガー）経路での再検証（未実施）
-> - **V-5**: 新アーキテクチャでの失敗分離（未実施）
-> - **V-9**: S3 トリガーの挙動・`read/` 移動時のスキップ（未実施・新規項目）
+> ✅ **2026-12-31 改訂（レビュー後修正: S3 トリガー分離 / `xoxb-` 限定 / エラー応答の固定化）の
+> apply 後再検証: 完了（2026-12-31・ユーザー実測）**:
+> - **V-1**: `xoxp-`（User Token）の 400 拒否 — 確認済み
+> - **V-2 / V-3**: SlackNotify Lambda（S3 トリガー）経路での通知配信 — 確認済み
+> - **V-5**: 新アーキテクチャでの失敗分離 — 確認済み
+> - **V-9**: S3 トリガーの挙動・`read/` 移動時のスキップ・古いメール 5 件以上のユーザー
+>   （レビュー後修正5）— 確認済み
 
 ### V-1. トークン検証（auth.test）
 
@@ -789,7 +790,7 @@ LastEvaluatedKey でページングするか、フィルターが不要な設計
   （実測済み: 不正トークン → 400 `invalid_auth`。さらに App-level Token（`xapp-`）の場合は
   400 `Slack auth.test did not return workspace info.` —「Phase 5 実施時の修正: 502」参照。
   ※ 2026-12-31 改訂後は prefix 検査が先のため、`xapp-` も下記の `xoxb-` 限定メッセージで拒否される）
-- **User Token（`xoxp-`）→ 400 拒否（2026-12-31 改訂で追加・apply 後の再確認対象）**:
+- **User Token（`xoxp-`）→ 400 拒否（2026-12-31 改訂で追加・2026-12-31 実測済み）**:
   `Only Slack Bot Token (xoxb-...) is supported.` が返り、**保存されない**。
   prefix 検査は `auth.test` より前に行われる（D-2 改訂: 利用者本人の権限・スコープでの
   投稿を防止）。`xapp-` も同じ検査で拒否されること。
@@ -799,17 +800,17 @@ LastEvaluatedKey でページングするか、フィルターが不要な設計
 
 - `destinationType=dm` + 自分の member ID → テスト通知・新規メール受信通知が App からの DM で届く。
 - `conversations.open` は同一 member ID で再呼び出しすると既存会話を返す（DM が重複しない）。
-- ⚠️ **2026-12-31 改訂後・apply 後の再確認対象**: 新規メール受信通知は handleReceiveSESMail ではなく
+- ✅ **2026-12-31 改訂後・再検証済み（2026-12-31 実測）**: 新規メール受信通知は handleReceiveSESMail ではなく
   **SlackNotify Lambda（S3 トリガー）から送信される**。CloudWatch Logs の
-  `<project>-SlackNotify` に `slack notification sent to <user> (<messageId>)` が出ることで確認する。
+  `<project>-SlackNotify` に `slack notification sent to <user> (<messageId>)` を確認。
 
 ### V-3. チャンネル通知のエンドツーエンド
 
 - `destinationType=channel` + bot 参加済みチャンネル ID → チャンネルに投稿される。
 - bot 未招待 → `not_in_channel` エラー（テスト通知ボタンで明確に表示される）。
 - 不正なチャンネル ID → `channel_not_found`。
-- ⚠️ **2026-12-31 改訂後・apply 後の再確認対象**: V-2 と同じく新規メール受信通知は
-  SlackNotify Lambda 経路での再検証が必要（テスト通知ボタンは SettingsSlack Lambda のまま）。
+- ✅ **2026-12-31 改訂後・再検証済み（2026-12-31 実測）**: V-2 と同じく新規メール受信通知は
+  SlackNotify Lambda 経路で再検証済み（テスト通知ボタンは SettingsSlack Lambda のまま）。
 
 ### V-4. 連携解除 / 再連携
 
@@ -825,8 +826,8 @@ LastEvaluatedKey でページングするか、フィルターが不要な設計
 - 失敗は `console.error` でログに残る。
   （2026-12-31 改訂後は **SlackNotify Lambda** の CloudWatch Logs を確認する。
   SlackNotify の失敗は通知の欠落・重複のみで、メール配信にも SNS 再試行にも影響しないこと）
-- ⚠️ **2026-12-31 改訂後・apply 後の再確認対象**: 上記一連の失敗分離を新アーキテクチャ
-  （S3 トリガー → SlackNotify）で再検証する。
+- ✅ **2026-12-31 改訂後・再検証済み（2026-12-31 実測）**: 上記一連の失敗分離を新アーキテクチャ
+  （S3 トリガー → SlackNotify）で再検証済み。
 
 ### V-6. API の認可と分離
 
@@ -859,7 +860,7 @@ CloudWatch Logs のいずれにも完全トークンは出ない）
   また最初に App-level Token（`xapp-`）を貼り付けつまずき → 現在は明示的な 400 を返す
   （「Slack 設定の保存が 502」修正ログ参照）。Slack UI 変更時の再検証は恒常項目）
 
-### V-9. S3 トリガーの挙動（2026-12-31 改訂の新規項目・apply 後の再確認対象）
+### V-9. S3 トリガーの挙動（2026-12-31 改訂の新規項目・2026-12-31 実測済み）
 
 - **新規メール受信 → SlackNotify 経由で通知が届く**（V-2 / V-3 の配信経路。
   `<project>-SlackNotify` の CloudWatch Logs で送信ログを確認）。
@@ -907,9 +908,10 @@ CloudWatch Logs のいずれにも完全トークンは出ない）
 - [x] `terraform plan` / `apply` が成功し、既存リソースに意図しない差分がない（T-11）（2026-12-30 実施済み・最終 plan exit=0）
 - [x] `ng test` 全成功 / バンドル 1mb 以下（T-4 / T-17）（2026-12-30 実測: **35/35 成功 / initial 982.37 kB**）
 - [x] `adr/README.md`・（必要なら）`ARCHITECTURE.md` が更新され、本書の状態が「採用」になる（T-18）（2026-12-30 実施済み）
-- [ ] **2026-12-31 改訂（レビュー後修正）の apply 後再検証**: `terraform apply` + フロント再デプロイ後、
+- [x] **2026-12-31 改訂（レビュー後修正）の apply 後再検証**: `terraform apply` + フロント再デプロイ後、
       V-1（`xoxp-` 拒否）/ V-2 / V-3（SlackNotify 経路の通知配信）/ V-5（失敗分離）/
       V-9（`read/` 移動時のスキップ等の S3 トリガー挙動）をユーザー実測で確認する
+      （2026-12-31 実測完了・ユーザー実測。V-9 の「古いメール 5 件以上」項目（レビュー後修正5）を含む）
 
 ## 参照
 

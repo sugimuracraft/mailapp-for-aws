@@ -32,8 +32,7 @@
                実際の Slack 連携は解除されていないため、未連携と誤表示しない。 -->
           <div class="slack-load-error">
             <p>
-              Slack 連携の状態を取得できませんでした。実際の連携は解除されておらず、
-              現在の状態は不明です。再取得するか、下のフォームから保存して上書きしてください。
+              Slack 連携の状態を取得できませんでした。
             </p>
             <div class="slack-load-error__actions">
               <button mat-stroked-button color="primary" type="button" [disabled]="saving || deleting" (click)="retryLoad()">
