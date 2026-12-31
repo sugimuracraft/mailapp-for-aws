@@ -48,6 +48,13 @@ export class SettingsComponent implements OnInit, OnDestroy {
   protected slackSettings: SlackSettings | null;
   /** 初回ロード完了フラグ（未連携とロード中の誤表示を防ぐ）。 */
   protected loaded: boolean;
+  /**
+   * 初回取得の失敗フラグ（レビュー後修正4・2026-12-31）。
+   * 取得失敗を「未連携」と区別する。連携済みユーザーで GET が失敗すると
+   * slackSettings は null のままになるが、実際の Slack 連携は解除されていないため、
+   * 「未連携です」と表示してはならない（独立した失敗状態 + 再取得操作を表示する）。
+   */
+  protected loadFailed: boolean;
   /** API 処理中のフラグ（ボタン連打防止）。 */
   protected saving: boolean;
   protected testing: boolean;
@@ -70,6 +77,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     });
     this.slackSettings = null;
     this.loaded = false;
+    this.loadFailed = false;
     this.saving = false;
     this.testing = false;
     this.deleting = false;
@@ -77,13 +85,36 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.loadSlackSettings();
+  }
+
+  /** Slack 連携状態の取得（初回ロードと失敗時の再取得で共用する）。 */
+  private loadSlackSettings(): void {
     this.subscriptions.add(this.settingsService.getSlack$().subscribe({
       next: (settings) => this.handleSettingsLoaded(settings),
       error: (error) => {
+        // 取得失敗時も loaded = true とし、その後の保存は許可する（従来動作の維持）。
+        // ただし loadFailed = true で「未連携」とは独立した失敗状態として表示する
+        // （レビュー後修正4: 実際の Slack 連携は解除されていないため「未連携です」を出さない）。
         this.loaded = true;
+        this.loadFailed = true;
         this.showError(error, '設定の取得に失敗しました。');
       },
     }));
+  }
+
+  /** 再取得（取得失敗時に表示するボタンから呼ぶ）。 */
+  protected retryLoad(): void {
+    // 保存中 / 解除中は再取得しない（古い GET 応答が最新状態を上書きするのを防ぐ）。
+    if (this.saving || this.deleting) {
+      return;
+    }
+    this.loadFailed = false;
+    // 再取得中は未ロード扱い（完了まで保存をブロック。PUT 結果を古い GET が
+    // 上書きする競合 — レビュー後修正3 と同種 — を防ぐ）。
+    // 成功時は handleSettingsLoaded で loaded = true、失敗時は error ハンドラが戻す。
+    this.loaded = false;
+    this.loadSlackSettings();
   }
 
   ngOnDestroy(): void {
@@ -191,6 +222,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   private handleSettingsLoaded(settings: SlackSettings): void {
     this.loaded = true;
+    // 取得成功（初回 / 再取得 / 失敗後の保存成功）時は失敗状態をクリアする。
+    this.loadFailed = false;
     this.slackSettings = settings;
     if (settings.configured) {
       // 送信先は編集可能な状態で初期表示する（トークンはマスクのみで再入力不可）。

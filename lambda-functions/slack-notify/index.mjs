@@ -26,8 +26,9 @@ const webAppUrl = process.env['WEB_APP_URL'];
 const SLACK_API_BASE = 'https://slack.com/api';
 const SLACK_TIMEOUT_MS = 5000;
 
-// S3 イベントは CopyObject 直後に発火し、DynamoDB Put はその後に実行されるため競合する。
-// メタデータが現れるまで短い間隔でリトライして待つ（best effort。見つからなければ断念）。
+// S3 イベントは CopyObject 直後に発火し、DynamoDB Put（および GSI への伝播）はその後
+// に実行されるため競合する。メタデータが現れるまで短い間隔でリトライして待つ
+// （best effort。見つからなければ断念）。
 const MAIL_LOOKUP_MAX_ATTEMPTS = 4;
 const MAIL_LOOKUP_RETRY_INTERVAL_MS = 1000;
 
@@ -66,7 +67,7 @@ const slackApi = async (method, botToken, payload, timeoutMs = SLACK_TIMEOUT_MS)
  * 偽装リンク（<http://...|Google>）を挿入できるため、以下で無効化する:
  *   - 制御文字 / 改行の除去（メッセージ構造の破壊を防ぐ）
  *   - & < > → &amp; &lt; &gt;（Slack 公式エスケープ。リンク・特殊メンションの解釈を無効化）
- *   - @ の直後にゼロ幅スペース（U+200B）を插入し、@channel / @here / @user が
+ *   - @ の直後にゼロ幅スペース（U+200B）を挿入し、@channel / @here / @user が
  *     メンションとして解釈されるのを防ぐ（表示は変わらない）
  */
 const escapeSlackText = (text) => {
@@ -114,31 +115,49 @@ const sendSlackMessage = async (slack, text, timeoutMs = SLACK_TIMEOUT_MS) => {
 };
 
 /**
- * mail テーブルから messageId に一致するメタデータを探す。
- * S3 イベントは DynamoDB Put より先に届く可能性があるため、短い間隔でリトライする。
+ * mail テーブルから messageId に一致するメタデータを探す（GSI messageId-index 経由）。
+ * S3 イベントは DynamoDB Put（および GSI 伝播）より先に届く可能性があるため、
+ * 短い間隔でリトライする。
+ *
+ * 主キーテーブル（user + receivedAt 昇順）へのクエリを使わない理由:
+ *   DynamoDB は Limit を FilterExpression より先に適用する。Limit: 5 では古いメールを
+ *   5 件以上持つユーザーの場合、先頭ページ以降の新着メールが決して見つからず
+ *   （LastEvaluatedKey を使わないリトライは同じ先頭ページを繰り返すだけ）。
+ *   GSI なら messageId で直接引くため、ユーザーのメール数に依存しない。
+ *
+ * Message-ID は送信者が制御できるため、同一 messageId に別ユーザーの item が
+ * 混在し得る。FilterExpression で user を照合し、1 ページで見つからなければ
+ * LastEvaluatedKey でページングを尽くすまで継続する（messageId が一意な通常は
+ * 1 ページで完了する）。
  * @returns {object|null} 見つかった item（見つからなければ null）
  */
 const findMailItem = async (user, messageId) => {
     for (let attempt = 1; attempt <= MAIL_LOOKUP_MAX_ATTEMPTS; attempt++) {
-        const data = await docClient.send(
-            new QueryCommand({
-                TableName: tableName,
-                KeyConditionExpression: '#user = :user',
-                FilterExpression: 'messageId = :messageId',
-                ExpressionAttributeNames: {
-                    '#user': 'user', // 'user' は DynamoDB の予約語のため # でエスケープ
-                },
-                ExpressionAttributeValues: {
-                    ':user': user,
-                    ':messageId': messageId,
-                },
-                Limit: 5,
-            })
-        );
-        const items = data.Items ?? [];
-        if (items.length > 0) {
-            return items[0];
-        }
+        let exclusiveStartKey;
+        do {
+            const data = await docClient.send(
+                new QueryCommand({
+                    TableName: tableName,
+                    IndexName: 'messageId-index',
+                    KeyConditionExpression: '#messageId = :messageId',
+                    FilterExpression: '#user = :user',
+                    ExpressionAttributeNames: {
+                        '#messageId': 'messageId',
+                        '#user': 'user', // 'user' は DynamoDB の予約語のため # でエスケープ
+                    },
+                    ExpressionAttributeValues: {
+                        ':messageId': messageId,
+                        ':user': user,
+                    },
+                    ExclusiveStartKey: exclusiveStartKey,
+                })
+            );
+            const items = data.Items ?? [];
+            if (items.length > 0) {
+                return items[0];
+            }
+            exclusiveStartKey = data.LastEvaluatedKey;
+        } while (exclusiveStartKey);
         if (attempt < MAIL_LOOKUP_MAX_ATTEMPTS) {
             await sleep(MAIL_LOOKUP_RETRY_INTERVAL_MS);
         }

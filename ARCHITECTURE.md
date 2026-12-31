@@ -41,7 +41,7 @@ API Gateway (Cognito Authorizer) ── Lambda API (list/retrieve/delete + setti
 | ファイル | 名前 | 説明 |
 |---|---|---|
 | `handle-receive-ses-mail/index.mjs` | handleReceiveSESMail (SNS トリガー) | SES 受信通知を処理。ドメイン不一致・スパム/ウイルス検知のメールは `trash/` へ移動。正常メールは `users/<user>/new/<messageId>` として S3 にコピーし、DynamoDB にメタデータを Put。ユーザー名のエイリアスは `USERNAME_DELIMITER` で切り出し。**Slack 通知は行わない**（ADR-0011 D-3 改訂: 下記 SlackNotify Lambda が S3 イベントで担当） |
-| `slack-notify/index.mjs` | `<project>-SlackNotify` (S3 トリガー) | メールバケットの `users/` プレフィックス ObjectCreated をトリガーに新規メールを通知（ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）。`users/<user>/new/<messageId>` 形式のみ処理し、settings が有効なら送信。S3 イベントと DynamoDB Put の競合に備え messageId をリトライ探索（1 秒間隔・最大 4 回）。`from` / `subject` は Slack mrkdwn をエスケープ（D-6）。best effort: 例外を投げず、失敗は通知の欠落・重複のみ（メール配信に影響しない） |
+| `slack-notify/index.mjs` | `<project>-SlackNotify` (S3 トリガー) | メールバケットの `users/` プレフィックス ObjectCreated をトリガーに新規メールを通知（ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）。`users/<user>/new/<messageId>` 形式のみ処理し、settings が有効なら送信。S3 イベントと DynamoDB Put の競合に備え messageId を GSI `messageId-index` 経由でリトライ探索（1 秒間隔・最大 4 回。LastEvaluatedKey でページング継続 — DynamoDB は Limit をフィルターより先に適用するため主キーテーブル Query は古いメール 5 件以上のユーザーで使えない / レビュー後修正5）。`from` / `subject` は Slack mrkdwn をエスケープ（D-6）。best effort: 例外を投げず、失敗は通知の欠落・重複のみ（メール配信に影響しない） |
 | `api/emails/list.mjs` | ExampleMailService-ListEmails | Cognito Authorizer の claims（AWS_PROXY 形式: `requestContext.authorizer.claims.email`）からユーザーを特定し、DynamoDB を Query（50件/降順、`k` クエリパラメータ = ExclusiveStartKey でページング） |
 | `api/emails/retrieve.mjs` | ExampleMailService-RetrieveEmail | GSI `messageId-index` で検索 → S3 から本文取得 → 未読 (`new`) なら `read` にステータス更新＆S3 上移動（Copy+Delete） |
 | `api/emails/delete.mjs` | ExampleMailService-DeleteEmail | DynamoDB レコードと S3 オブジェクトを削除 |

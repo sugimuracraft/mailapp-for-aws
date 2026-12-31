@@ -143,11 +143,15 @@ resource "aws_iam_role_policy" "api_lambda" {
 
 data "aws_iam_policy_document" "slack_notify" {
   # mail メタデータ（from / subject / receivedAt）を messageId で探索するための Query。
+  # GSI messageId-index を使うためインデックス ARN も必要（api-lambda ポリシーと同じ慣習）。
   statement {
-    sid       = "MailTableRead"
-    effect    = "Allow"
-    actions   = ["dynamodb:Query"]
-    resources = [aws_dynamodb_table.mail.arn]
+    sid     = "MailTableRead"
+    effect  = "Allow"
+    actions = ["dynamodb:Query"]
+    resources = [
+      aws_dynamodb_table.mail.arn,
+      "${aws_dynamodb_table.mail.arn}/index/*",
+    ]
   }
 
   # Slack 連携設定の読み取り（通知の送否判定）。

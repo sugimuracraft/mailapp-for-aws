@@ -27,6 +27,20 @@
 
         @if (!loaded) {
           <p class="settings-card__status">読み込み中...</p>
+        } @else if (loadFailed) {
+          <!-- 取得失敗: 「未連携」とは区別した独立状態（レビュー後修正4）。
+               実際の Slack 連携は解除されていないため、未連携と誤表示しない。 -->
+          <div class="slack-load-error">
+            <p>
+              Slack 連携の状態を取得できませんでした。実際の連携は解除されておらず、
+              現在の状態は不明です。再取得するか、下のフォームから保存して上書きしてください。
+            </p>
+            <div class="slack-load-error__actions">
+              <button mat-stroked-button color="primary" type="button" [disabled]="saving || deleting" (click)="retryLoad()">
+                再取得
+              </button>
+            </div>
+          </div>
         } @else if (slackSettings?.configured) {
           <!-- 連携済み: 状態表示（トークンはマスクのみ。完全なトークンは取得できない） -->
           <div class="slack-status">

@@ -230,7 +230,8 @@ Item 例:
   - `api_lambda` ロール: settings テーブルへの `dynamodb:GetItem / PutItem / DeleteItem` を追加。
   - ~~`ses_lambda` ロール: settings テーブルへの `dynamodb:GetItem`~~ → **2026-12-31 改訂で削除**
     （通知は SlackNotify Lambda が担当。settings テーブルへのアクセスは dedicated の `notify_lambda` ロール
-    （mail テーブル Query + settings GetItem の最小権限）と `api_lambda` のみ）。
+    （mail テーブル Query + GSI インデックス ARN + settings GetItem の最小権限。GSI はレビュー後修正5 で追加）
+    と `api_lambda` のみ）。
   - Slack API の呼び出しは Lambda からの HTTPS egress（VPC 外のため追加設定不要）。
 - **APIGW**: `settings` / `slack` / `test` リソース + 4 メソッド + CORS（OPTIONS）を追加。
   ⚠️ 既存 `aws_api_gateway_method.this` の `request_parameters` は `each.key == "list"` の三項演算子分岐になっているため、
@@ -256,7 +257,7 @@ Subject: <subject>
   （`<http://...|Google>`）を挿入できる。メッセージへの埋め込み前に以下を適用する:
   - 制御文字 / 改行の除去（メッセージ構造の破壊を防ぐ）
   - `&` `<` `>` → `&amp;` `&lt;` `&gt;`（Slack 公式エスケープ。リンク・特殊メンションの解釈を無効化）
-  - `@` の直後にゼロ幅スペース（U+200B）を插入し、`@channel` / `@here` / `@user` が
+  - `@` の直後にゼロ幅スペース（U+200B）を挿入し、`@channel` / `@here` / `@user` が
     メンションとして解釈されるのを防ぐ（表示は変わらない）
   - 件名の切り詰め（~100 文字）は**エスケープ前**に行う（エスケープ後に切ると実体文字参照を途中で切るため）。
 
@@ -642,8 +643,9 @@ commit 8a254ba に対して外部レビュー（深刻度: 中程度）がなさ
    S3 フィルタルールではパス途中の `new` を表現できないため、`read/` 以下のイベントは
    Lambda 側でスキップする（retrieve の既読化移動でも発火するが無害）。
 5. **検証**: 3 Lambda の `node --check`（front コンテナ内）成功・`terraform validate` 成功。
-   ⚠️ デプロイ後の E2E（新規メール受信での通知配信・`xoxp-` トークンの 400 拒否・
-   read/ 移動時のスキップ）は未実施。apply 後に V-2 / V-3 / V-5 の再確認すること。
+   ⚠️ デプロイ後の E2E は未実施。apply 後に以下を再確認すること（「検証すべき点」参照）:
+   **V-1**（`xoxp-` の 400 拒否）/ **V-2 / V-3**（SlackNotify 経路での通知配信）/
+   **V-5**（新アーキテクチャでの失敗分離）/ **V-9**（`read/` 移動時のスキップ等の S3 トリガー挙動）。
 
 **教訓**: 外部入力（件名・送信者）を第三者サービスのメッセージ形式に埋め込む際は、
 その形式の記法（Slack の場合は mrkdwn）のエスケープ / 無効化を必ず検討すること。
@@ -702,10 +704,82 @@ PUT 未送信・完了後は送信 / 保存中の解除ブロック / 解除中�
 また、同じリソースに対する「作成/更新」と「削除」は相互排除し、待機中の操作が
 他方の結果を覆さないようにする（Last-write-wins の暗黙的な順序付けを避ける）。
 
+#### レビュー後修正4（2026-12-31）: 設定の取得失敗を「未連携」と区別し再取得操作を用意
+
+レビューで、連携済みユーザーの初回 GET が失敗すると `slackSettings` が null のまま
+`loaded = true` となり、テンプレートが「未連携です」を表示して連携解除・テスト通知
+ボタンを非表示になることが指摘された。実際の Slack 連携は解除されていないため、
+未連携と誤認させるとユーザーが実態を誤判断する。
+
+→ `loadFailed` フラグを追加し、取得失敗を独立した状態として扱う:
+1. **独立状態の表示**: GET エラー時に `loadFailed = true` とし、「Slack 連携の状態を
+   取得できませんでした。実際の連携は解除されておらず、現在の状態は不明です」を
+   表示する（「未連携です」は出さない）。
+2. **再取得操作**: GET の購読を `loadSlackSettings()` に抽出し、[再取得] ボタンから
+   再利用する。再取得中は未ロード扱い（`loaded = false`）として完了まで保存をブロック —
+   修正3 と同種（古い GET が PUT 結果を上書き）の競合を防ぐ。`retryLoad()` は
+   `saving || deleting` をガードする（保存/解除中の再取得は no-op）。
+3. **従来動作の維持**: 取得失敗後も `loaded = true` のため保存は可能（保存で未知の
+   状態を上書きできる）。再取得成功・失敗後の保存成功時は `handleSettingsLoaded` が
+   `loadFailed` をクリアする。
+
+**検証**: `settings.component.spec.ts` にテストを 7 件追加（独立状態の表示 /
+再取得での復旧 / 再取得失敗時の失敗状態復帰 / 取得失敗後も保存可能 /
+保存中の再取得ボタン無効 / 保存中・解除中の再取得 no-op）。`ng test` **47/47 成功**
+（front コンテナ内実測）。なおモックは `getSlack$()` が呼び出しごとに新しい HTTP
+observable を返す実態に合わせて、呼び出しごとに新しい Subject を作成する方式とした
+（生の `Subject` は `error()` 後、後続の購読者に同期でエラーを届けるため）。
+
+**学習事項**: 「取得の失敗」と「データの不存在（未連携）」は別の状態であり、
+混同するとユーザーがシステムの実態を誤判断する。取得失敗にはエラー表示だけでなく
+再取得操作を併設し、ページ全体をリロードしなくとも失敗状態から回復できるようにする。
+またテストで observable をモックする際は、Subject のセマンティクス（終端状態が
+後続購読にも共有される）と実際の HTTP observable（毎回新規）の差異に注意する。
+
+#### レビュー後修正5（2026-12-31）: メタデータ検索を GSI messageId-index + LastEvaluatedKey ページングへ
+
+レビューで SlackNotify の `findMailItem`（主キーテーブル Query: user +
+FilterExpression messageId・`Limit: 5`）に次の欠陥が指摘された。**DynamoDB は Limit を
+FilterExpression より先に適用する**ため、主キーテーブル（receivedAt 昇順）では古いメールを
+5 件以上持つユーザーの場合、先頭ページ以降の新着が決して見つからない。しかもリトライは
+LastEvaluatedKey を使わず同じ先頭ページを 4 回繰り返すだけのため、対象メールが保存済みでも
+最終的に null を返し、通知処理は送信前に終了する。
+
+→ **GSI `messageId-index`**（hash: messageId・projection ALL。retrieve / delete が既に使用）
+経由の検索に変更した:
+1. messageId で GSI を直接 Query → ユーザーのメール数に依存しない（通常は 1 クエリで完了）。
+2. Message-ID は送信者が制御できるため同一 messageId に別ユーザーの item が混在し得る →
+   `FilterExpression` で user を照合し、**LastEvaluatedKey でページングを尽くすまで継続**
+   （messageId が一意な通常は 1 ページで完了する）。
+3. S3 イベント / DynamoDB Put の競合へのリトライ（4 回 × 1 秒）は維持。コメントに
+   GSI 伝播遅延への言及を追加した。
+4. **IAM**: notify ロールの `MailTableRead` resources に `${mail.arn}/index/*` を追加
+   （api-lambda ポリシーと同じ慣習。GSI の Query にはインデックス ARN が必要）。
+
+**検証**: front コンテナ内の限定プローブ（公式仕様を模したモック DynamoDB:
+Limit は Filter より先 / LastEvaluatedKey セマンティクス / receivedAt 昇順）で **13 チェック
+全成功**: 旧実装でのバグ再現（6 件目が null）/ 新実装で 6 件目が見つかり GSI クエリ 1 回で
+完了 / ユーザー間 messageId 衝突時の正しいユーザー照合 / ページをまたぐ検索（pageSize=2・
+対象は最終ページ）/ 未検出時の無通知 + エラーログ / read/ スキップ。`node --check` と
+`terraform validate` も成功。⚠️ AWS 実環境での測定ではないため、apply 後の実機再確認が必要
+（V-9 参照）。
+
+**学習事項**: DynamoDB の `Limit` は FilterExpression より**先に**適用される — Limit と
+フィルターを組み合わせると、無関係なデータで検索範囲が切り詰められる罠がある。
+LastEvaluatedKey でページングするか、フィルターが不要な設計（GSI）にする。また
+「ページングなしのリトライ」は同じページを繰り返すだけで無効である。
+
 ## 検証すべき点
 
 > 2026-12-30: V-1〜V-8 すべてユーザー実測による確認済み（T-16 完了）。
 > 個別の実測詳細は各節のinline メモを参照。
+>
+> ⚠️ **2026-12-31 改訂（レビュー後修正: S3 トリガー分離 / `xoxb-` 限定 / エラー応答の固定化）により、
+> apply 後の再確認が必須**:
+> - **V-1**: `xoxp-`（User Token）の 400 拒否（未実施・新規項目）
+> - **V-2 / V-3**: 通知配信が SlackNotify Lambda（S3 トリガー）経路での再検証（未実施）
+> - **V-5**: 新アーキテクチャでの失敗分離（未実施）
+> - **V-9**: S3 トリガーの挙動・`read/` 移動時のスキップ（未実施・新規項目）
 
 ### V-1. トークン検証（auth.test）
 
@@ -713,19 +787,29 @@ PUT 未送信・完了後は送信 / 保存中の解除ブロック / 解除中�
   （2026-12-30 実測済み: Bot Token で保存成功・teamName 表示・DynamoDB 実測）
 - 無効 / 失効トークン → 400（`invalid_auth`）。**保存されない**。
   （実測済み: 不正トークン → 400 `invalid_auth`。さらに App-level Token（`xapp-`）の場合は
-  400 `Slack auth.test did not return workspace info.` —「Phase 5 実施時の修正: 502」参照）
+  400 `Slack auth.test did not return workspace info.` —「Phase 5 実施時の修正: 502」参照。
+  ※ 2026-12-31 改訂後は prefix 検査が先のため、`xapp-` も下記の `xoxb-` 限定メッセージで拒否される）
+- **User Token（`xoxp-`）→ 400 拒否（2026-12-31 改訂で追加・apply 後の再確認対象）**:
+  `Only Slack Bot Token (xoxb-...) is supported.` が返り、**保存されない**。
+  prefix 検査は `auth.test` より前に行われる（D-2 改訂: 利用者本人の権限・スコープでの
+  投稿を防止）。`xapp-` も同じ検査で拒否されること。
 - 別ワークスペースのトークン → そのワークスペース名が表示される（1 連携 = 1 ワークスペースの確認）。
 
 ### V-2. DM 通知のエンドツーエンド
 
 - `destinationType=dm` + 自分の member ID → テスト通知・新規メール受信通知が App からの DM で届く。
 - `conversations.open` は同一 member ID で再呼び出しすると既存会話を返す（DM が重複しない）。
+- ⚠️ **2026-12-31 改訂後・apply 後の再確認対象**: 新規メール受信通知は handleReceiveSESMail ではなく
+  **SlackNotify Lambda（S3 トリガー）から送信される**。CloudWatch Logs の
+  `<project>-SlackNotify` に `slack notification sent to <user> (<messageId>)` が出ることで確認する。
 
 ### V-3. チャンネル通知のエンドツーエンド
 
 - `destinationType=channel` + bot 参加済みチャンネル ID → チャンネルに投稿される。
 - bot 未招待 → `not_in_channel` エラー（テスト通知ボタンで明確に表示される）。
 - 不正なチャンネル ID → `channel_not_found`。
+- ⚠️ **2026-12-31 改訂後・apply 後の再確認対象**: V-2 と同じく新規メール受信通知は
+  SlackNotify Lambda 経路での再検証が必要（テスト通知ボタンは SettingsSlack Lambda のまま）。
 
 ### V-4. 連携解除 / 再連携
 
@@ -736,7 +820,13 @@ PUT 未送信・完了後は送信 / 保存中の解除ブロック / 解除中�
 
 - 無効トークン / Slack 側障害の状態でメールを送信 → **メールは正常配信**される（Web UI に表示）。
 - SNS の再試行が起きない（handleReceiveSESMail が例外を投げない。CloudWatch Logs で確認）。
+  （2026-12-31 改訂後は handleReceiveSESMail が Slack を一切呼ばないためこのリスクは
+  構造的に消滅。改訂後のメール配信と handleReceiveSESMail のログ正常も再確認する）
 - 失敗は `console.error` でログに残る。
+  （2026-12-31 改訂後は **SlackNotify Lambda** の CloudWatch Logs を確認する。
+  SlackNotify の失敗は通知の欠落・重複のみで、メール配信にも SNS 再試行にも影響しないこと）
+- ⚠️ **2026-12-31 改訂後・apply 後の再確認対象**: 上記一連の失敗分離を新アーキテクチャ
+  （S3 トリガー → SlackNotify）で再検証する。
 
 ### V-6. API の認可と分離
 
@@ -755,6 +845,10 @@ CloudWatch Logs のいずれにも完全トークンは出ない）
   `onSignOut$` 購読側（EmailService.reset 等）が従来どおり機能する。
 - `ng test` 全成功（email-list spec 更新済み・signout spec 削除済み）。
 - 設定画面 / マニュアルページがモバイル幅で正しく表示される。
+- （2026-12-31 追加・レビュー後修正4）**取得失敗状態の表示**: 設定画面の GET が
+  失敗したとき「未連携です」ではなく取得失敗の独立状態（実際の連携は解除されていない
+ 旨 + [再取得] ボタン）が表示され、[再取得] で連携済み表示に復帰すること
+  （ng test では 7 件カバー済み。apply 後のブラウザ実測は任意項目）。
 
 ### V-8. マニュアルページの正確性
 
@@ -764,6 +858,22 @@ CloudWatch Logs のいずれにも完全トークンは出ない）
   manifest 例の `OAuth requires bot_user` 不具合を発見・修正済み（「Phase 5 実施時の修正」参照）。
   また最初に App-level Token（`xapp-`）を貼り付けつまずき → 現在は明示的な 400 を返す
   （「Slack 設定の保存が 502」修正ログ参照）。Slack UI 変更時の再検証は恒常項目）
+
+### V-9. S3 トリガーの挙動（2026-12-31 改訂の新規項目・apply 後の再確認対象）
+
+- **新規メール受信 → SlackNotify 経由で通知が届く**（V-2 / V-3 の配信経路。
+  `<project>-SlackNotify` の CloudWatch Logs で送信ログを確認）。
+- **古いメールを 5 件以上持つユーザーでも新着の通知が届く**（レビュー後修正5: メタデータ検索を
+  GSI `messageId-index` + LastEvaluatedKey ページングに変更。旧実装は主キーテーブル Query の
+  `Limit: 5` で 6 件目以降が見つからず通知欠落していた。既存メール 5 件以上のユーザーに新着を
+  送信して確認する）。
+- **既読化（retrieve による `read/` へのコピー）→ スキップ**: S3 イベントは発火するが、
+  SlackNotify が `skip non-new-mail object` をログして**重複通知を送らない**。
+  （既読化後にメール詳細を開き、Slack に通知が重複しないことを確認する）
+- **メール削除 / ゴミ箱移動 → 通知されない**: `trash/` / `borrowing/` は
+  `users/` filter_prefix に不一致のためイベントが発火しない。
+- **未連携 / 無効のユーザー → 通知されない**: settings の GetItem でスキップされる
+  （V-4 の DELETE 後もこの経路で確認する）。
 
 ## リスクと留意点
 
@@ -797,6 +907,9 @@ CloudWatch Logs のいずれにも完全トークンは出ない）
 - [x] `terraform plan` / `apply` が成功し、既存リソースに意図しない差分がない（T-11）（2026-12-30 実施済み・最終 plan exit=0）
 - [x] `ng test` 全成功 / バンドル 1mb 以下（T-4 / T-17）（2026-12-30 実測: **35/35 成功 / initial 982.37 kB**）
 - [x] `adr/README.md`・（必要なら）`ARCHITECTURE.md` が更新され、本書の状態が「採用」になる（T-18）（2026-12-30 実施済み）
+- [ ] **2026-12-31 改訂（レビュー後修正）の apply 後再検証**: `terraform apply` + フロント再デプロイ後、
+      V-1（`xoxp-` 拒否）/ V-2 / V-3（SlackNotify 経路の通知配信）/ V-5（失敗分離）/
+      V-9（`read/` 移動時のスキップ等の S3 トリガー挙動）をユーザー実測で確認する
 
 ## 参照
 
