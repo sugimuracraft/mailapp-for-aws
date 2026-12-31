@@ -88,6 +88,24 @@ data "aws_iam_policy_document" "mail" {
   }
 }
 
+# 新規メール Slack 通知のトリガー（ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）
+#   users/ プレフィックスの ObjectCreated で発火し、SlackNotify Lambda が通知を送る。
+#   S3 フィルタルールではパス途中の "new" を表現できないため、read/ 以下などの
+#   オブジェクトもイベントとしては届くが、Lambda 側で users/<user>/new/<messageId>
+#   形式のみを処理しそれ以外はスキップする。SES の PutObject（borrowing/ 等）は
+#   プレフィックス不一致のため発火しない。
+resource "aws_s3_bucket_notification" "mail" {
+  bucket = aws_s3_bucket.mail.id
+
+  lambda_function {
+    lambda_function_arn = module.slack_notify.function_arn
+    events              = ["s3:ObjectCreated:*"]
+    filter_prefix       = "users/"
+  }
+
+  depends_on = [aws_lambda_permission.s3_invoke_slack_notify]
+}
+
 # ---------------------------------------------------------------------------
 # フロントエンド配好用 S3 バケット（CloudFront 経由でのみ公開）
 # ---------------------------------------------------------------------------

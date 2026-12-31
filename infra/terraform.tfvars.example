@@ -42,7 +42,7 @@ dynamodb_table_name = "mailbox"
 
 # Lambda ランタイム / タイムアウト（既存に合わせる）
 lambda_runtime     = "nodejs24.x"
-lambda_timeout_ses = 3
+lambda_timeout_ses = 15
 lambda_timeout_api = 3
 
 # カスタムドメイン

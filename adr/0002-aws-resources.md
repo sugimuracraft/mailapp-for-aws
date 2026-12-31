@@ -8,7 +8,7 @@
 | ファイル | 内容 |
 |---|---|
 | `versions.tf` | terraform >= 1.5、AWS provider ~> 5.0、archive ~> 2.4。provider の default_tags（Project / ManagedBy） |
-| `variables.tf` | 全変数定義。必須: `lambda_source_dir`（TF_VAR で注入）, `mail_domain_name`, `s3_bucket_name`, `cors_allow_origin`。任意: `aws_region`(us-west-2), `project_name`(saintsouth), `api_domain_name`, `web_domain_name`, `acm_certificate_arn`(us-east-1 の ACM), `route53_zone_name`, `username_delimiter`("+"), `cognito_callback_urls`, `cognito_logout_urls`, `cognito_domain_prefix`, `ses_receipt_rule_set_name`/`ses_receipt_rule_name`(既定 "receive"), `api_stage_name`("prod"), スロットリング値, `lambda_log_retention_days`(14), `tags` |
+| `variables.tf` | 全変数定義。必須: `lambda_source_dir`（TF_VAR で注入）, `mail_domain_name`, `s3_bucket_name`, `cors_allow_origin`。任意: `aws_region`(us-west-2), `project_name`(<project-name>), `api_domain_name`, `web_domain_name`, `acm_certificate_arn`(us-east-1 の ACM), `route53_zone_name`, `username_delimiter`("+"), `cognito_callback_urls`, `cognito_logout_urls`, `cognito_domain_prefix`, `ses_receipt_rule_set_name`/`ses_receipt_rule_name`(既定 "receive"), `api_stage_name`("prod"), スロットリング値, `lambda_log_retention_days`(14), `tags` |
 | `s3.tf` | メール本文バケット（ACL 無効・SSE-S3+Bucket Key・SES の PutObject のみ許可するバケットポリシー。条件は AWS:SourceAccount + AWS:SourceArn=受信ルール ARN）。フロント配用バケット（OAC 経由のみ）。CloudFront ログ用バケット（90 日 expire、`filter {}` 必須） |
 | `dynamodb.tf` | テーブル `<project>-mail`、PAY_PER_REQUEST、PK=`user`(S)+SK=`receivedAt`(S)、LSI `status-index`(range: status)、GSI `messageId-index`(hash: messageId)、PITR 有効 |
 | `iam.tf` | Lambda 共通ロール（AWSLambdaBasicExecutionRole）+ 2 つのインラインポリシー: handleReceiveSESMail 用（S3 RW + DynamoDB Get/Put/DeleteItem）、API 用（DynamoDB Query/Update/Delete + GSI `index/*` + S3 RW）。CloudFront→S3 のバケットポリシー |

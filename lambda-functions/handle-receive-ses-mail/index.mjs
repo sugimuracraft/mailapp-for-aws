@@ -20,6 +20,11 @@ const USERS_PREFIX = 'users/';
 
 const tableName = process.env['DYNAMODB_TABLE_NAME'];
 
+// 注: Slack 通知はこの関数では行わない（ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）。
+//   users/<user>/new/ へのオブジェクト配置をトリガーに別 Lambda（SlackNotify）が通知する。
+//   SNS トリガーの受信処理内で Slack を呼ぶと、応答遅延によるメール配送中断・
+//   再試行時の処理重複のリスクがあるため分離した。
+
 const processMessageAsync = async (record) => {
     // see: https://docs.aws.amazon.com/ja_jp/ses/latest/dg/receiving-email-notifications-contents.html
 
@@ -136,6 +141,7 @@ const moveToUsers = async (message, destinations) => {
             })
         );
         console.info(`delivered to ${destination}.`);
+        // Slack 通知は行わない: users/<user>/new/ への配置をトリガーに SlackNotify Lambda が送信する（ADR-0011 D-3 改訂）。
     }
     console.log(JSON.stringify({
         message: 'delete object from "borrowing"',
@@ -150,7 +156,7 @@ const moveToUsers = async (message, destinations) => {
     );
 };
 
-export const handler = async (event, context) => {
+export const handler = async (event) => {
     const promises = event.Records.map(record => processMessageAsync(record));
     await Promise.all(promises);
 

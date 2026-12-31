@@ -13,7 +13,7 @@ import { MatIconModule } from '@angular/material/icon';
 
 import { environment } from '../../../../environments/environment';
 import { Email, EmailService } from '../../../services/email/email.service';
-import { SignoutComponent } from '../../auth/signout/signout.component';
+import { AppMenuComponent } from '../../layout/app-menu/app-menu.component';
 import { forkJoin, Subscription } from 'rxjs';
 
 @Component({
@@ -21,7 +21,7 @@ import { forkJoin, Subscription } from 'rxjs';
   imports: [
     CommonModule,
     FormsModule,
-    SignoutComponent,
+    AppMenuComponent,
     MatCheckboxModule,
     MatTableModule,
     MatSelectModule,

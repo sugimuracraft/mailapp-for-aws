@@ -3,7 +3,7 @@
 - 日付: 2026-12-28
 - 状態: **採用（Phase 4 完了・2026-12-28）**。
   - 残課題（本書スコープ外・0009 に引き継ぎ済み）:
-    - V-5 / V-11 の第 2 プロファイル（`sugimuracraft-prod-ses-sender`）リハーサル → 認証情報未設定のため保留
+    - V-5 / V-11 の第 2 プロファイル（`<old-project>-prod-ses-sender`）リハーサル → 認証情報未設定のため保留
   - 進捗: **Phase 1 完了（2026-12-28）** / **Phase 2 完了（2026-12-28）** /
     **Phase 3 完了（2026-12-28）**: AWS_PROFILE 運用の正式化（T-13〜T-16）。
     docker-compose.yml の AWS 環境変数をリスト形式パススルーへ改善（未設定時の空文字渡し・警告を解消）、
@@ -33,7 +33,7 @@
 | Terraform | Docker コンテナ内 `hashicorp/terraform:1.17`（→ S3 ネイティブロック `use_lockfile` が利用可能） |
 | AWS 認証 | `docker-compose.yml` の terraform サービスが `AWS_PROFILE` / `AWS_REGION` をホストから引き継ぎ、`~/.aws` を ro マウント |
 | tfvars | `infra/terraform.tfvars`（ローカル・gitignore 済み）。`*.tfvars.example` のみコミット |
-| プロファイル | `~/.aws/config` に `[default]` / `sugimuracraft-prod-ses-sender` 等。詳細は T-3 の対応表（2026-12-28 更新） |
+| プロファイル | `~/.aws/config` に `[default]` / `<old-project>-prod-ses-sender` 等。詳細は T-3 の対応表（2026-12-28 更新） |
 | リージョン | `var.aws_region` の既定は `us-west-2`（tfvars では未指定 = 既定値を使用） |
 
 ## 決定事項
@@ -129,8 +129,8 @@ terraform {
 
       | AWS_PROFILE | アカウント ID | 身元（Arn / UserId） | リージョン | state バケット | 備考 |
       |---|---|---|---|---|---|
-      | `<aws-account-id>_AdministratorAccess` | `<aws-account-id>` | `assumed-role/AWSReservedSSO_AdministratorAccess_a6ec066d5b1eb5a1/kohei` | `us-west-2`（docker-compose の `AWS_REGION` 既定） | `mailapp-terraform-state-<aws-account-id>` | **今回の移行対象（新規環境）**。バケットは**作成済み**（2026-12-28 に T-5〜T-7 実施・保護設定/タグ適用済み） |
-      | `sugimuracraft-prod-ses-sender` | （未取得） | `Unable to locate credentials`（2026-12-28 実測） | `us-west-2`（`~/.aws/config`） | — | 認証情報未設定（SSO ログイン等の前提）。今回の移行対象外 |
+      | `<aws-account-id>_AdministratorAccess` | `<aws-account-id>` | `assumed-role/AWSReservedSSO_AdministratorAccess_<id>/<user>` | `us-west-2`（docker-compose の `AWS_REGION` 既定） | `mailapp-terraform-state-<aws-account-id>` | **今回の移行対象（新規環境）**。バケットは**作成済み**（2026-12-28 に T-5〜T-7 実施・保護設定/タグ適用済み） |
+      | `<old-project>-prod-ses-sender` | （未取得） | `Unable to locate credentials`（2026-12-28 実測） | `us-west-2`（`~/.aws/config`） | — | 認証情報未設定（SSO ログイン等の前提）。今回の移行対象外 |
       | `default` / `dks` / `localstack` / `fastapi-sandbox` 等 | — | 本プロジェクトの運用対象外（他プロジェクト / localstack 用） | — | — | 本プロジェクトの操作には使用しない（リスク表「AWS_PROFILE 未設定」参照） |
 
       > ⚠️ **`<aws-account-id>_AdministratorAccess` は `~/.aws/credentials` のみで定義**されている
@@ -184,7 +184,7 @@ terraform {
         未完了マルチパートアップロードは 7 日で破棄（`AbortIncompleteMultipartUpload=7`）。
         ルール ID: `state-old-versions-cleanup`
 - [x] **T-7. バケット自体のタグを付ける**（2026-12-28 実施済み）。
-      `Project=SaintSouthMailService`（`terraform.tfvars` の `project_name` と一致）/
+      `Project=example-mailMailService`（`terraform.tfvars` の `project_name` と一致）/
       `ManagedBy=manual-bootstrap` を `put-bucket-tagging` で付与・`get-bucket-tagging` で確認済み。
 
 ### Phase 2: backend 定義の追加と state 移行
@@ -226,7 +226,7 @@ terraform {
         コンテンツは完全一致）。詳細は V-3 の実測結果参照。
       - V-4 ✓: 同時実行で `Error acquiring the state lock`（S3 PutObject 412）。`.tflock` の作成→解放を確認。
         DynamoDB ロックテーブルは未作成（アプリ用の `mailbox` のみ）。ロック残留なし。
-      - V-5 延期: 第 2 プロファイル（`sugimuracraft-prod-ses-sender`）は認証情報未設定のため Phase 3 で実施。
+      - V-5 延期: 第 2 プロファイル（`<old-project>-prod-ses-sender`）は認証情報未設定のため Phase 3 で実施。
 - [x] **T-12. 旧ローカル state の扱いを決める**（2026-12-28 決定）。
       まず実測の挙動（本書元の想定と一部異なる）:
       - `infra/terraform.tfstate` は**削除されず 0 バイトになる**（S3 backend が有効なため空ファイルは参照されない）。
@@ -275,7 +275,7 @@ terraform {
 
       ```sh
       # 1. プロファイル設定 + アカウント ID の確認（整合不変条件の前提）
-      export AWS_PROFILE=<プロファイル>          # 例: 123456789012_AdministratorAccess
+      export AWS_PROFILE=<プロファイル>          # 例: <aws-account-id>_AdministratorAccess
       docker compose run --rm --entrypoint aws terraform \
         sts get-caller-identity   # Account が対応表のアカウント ID と一致することを確認
 
@@ -521,7 +521,7 @@ backend は provider とは別に認証情報を読むため、**tfvars では�
 - [x] 同時実行時にロック競合する（V-4）（2026-12-28）
 - [ ] `AWS_PROFILE` を切り替えても期待どおり動作する（V-5 / V-6）
       → 単一プロファイル（`<aws-account-id>_AdministratorAccess`）の検証は完了（V-1〜V-4 / V-6 一部・2026-12-28 再実測）。
-      第 2 プロファイル（`sugimuracraft-prod-ses-sender`）は認証情報未設定のため保留。
+      第 2 プロファイル（`<old-project>-prod-ses-sender`）は認証情報未設定のため保留。
 - [ ] 3 点セット（AWS_PROFILE + backend.tf + terraform.tfvars）の切替リハーサルがネガティブテスト含めて成功する（V-11）
       → 同上、第 2 プロファイル待ち。
 - [x] `adr/README.md` / `0009` / `ARCHITECTURE.md` が更新され、本書の状態が「採用」になる（T-17〜T-19）（2026-12-28）

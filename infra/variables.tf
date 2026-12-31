@@ -167,10 +167,37 @@ variable "lambda_timeout_api" {
   default     = 30
 }
 
+variable "lambda_timeout_notify" {
+  description = <<-EOT
+    Slack 通知 Lambda（S3 トリガー）のタイムアウト（秒）。
+    mail メタデータのリトライ探索（~4 秒）+ Slack 呼び出し（最大 ~10 秒）を収める値。
+  EOT
+  type        = number
+  default     = 30
+}
+
+variable "notify_lambda_role_name" {
+  description = <<-EOT
+    Slack 通知 Lambda の実行ロール名。未指定時は <project_name>-lambda-notify が使われる。
+  EOT
+  type        = string
+  default     = null
+}
+
 variable "dynamodb_table_name" {
   description = <<-EOT
     メールメタデータ用 DynamoDB テーブル名。
     未指定時は <project_name>-mail が使われる。
+  EOT
+  type        = string
+  default     = null
+}
+
+variable "dynamodb_settings_table_name" {
+  description = <<-EOT
+    個人設定（Slack 通知連携など）用 DynamoDB テーブル名。
+    mail テーブルとは別テーブルにする（ADR-0011 D-4: メール一覧の Query 結果への混入防止）。
+    未指定時は <project_name>-settings が使われる。
   EOT
   type        = string
   default     = null

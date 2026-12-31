@@ -13,6 +13,12 @@ locals {
   # DynamoDB テーブル名（未指定時は <project_name>-mail）
   dynamodb_table_name = coalesce(var.dynamodb_table_name, "${var.project_name}-mail")
 
+  # 個人設定用 DynamoDB テーブル名（未指定時は <project_name>-settings。ADR-0011 D-4）
+  dynamodb_settings_table_name = coalesce(var.dynamodb_settings_table_name, "${var.project_name}-settings")
+
+  # フロントエンドの URL（Slack 通知メッセージ内のメール詳細リンクに使用。ADR-0011 D-6）
+  web_app_url = var.web_domain_name == null ? "https://${aws_cloudfront_distribution.web.domain_name}" : "https://${var.web_domain_name}"
+
   # ACM 証明書（api / web で別証明書を許可。未指定時は acm_certificate_arn にフォールバック）
   api_acm_certificate_arn = coalesce(var.api_acm_certificate_arn, var.acm_certificate_arn)
   web_acm_certificate_arn = coalesce(var.web_acm_certificate_arn, var.acm_certificate_arn)
@@ -20,9 +26,15 @@ locals {
   common_environment = {
     MAIL_DOMAIN_NAME    = var.mail_domain_name
     DYNAMODB_TABLE_NAME = local.dynamodb_table_name
-    S3_BUCKET_NAME      = aws_s3_bucket.mail.bucket
-    S3_REGION           = var.aws_region
-    USERNAME_DELIMITER  = var.username_delimiter
+    # 個人設定（Slack 通知連携）テーブル / 通知リンク用の Web URL（ADR-0011 D-4 / D-6）
+    DYNAMODB_SETTINGS_TABLE_NAME = local.dynamodb_settings_table_name
+    WEB_APP_URL                  = local.web_app_url
+    # API レスポンスの CORS ヘッダ（Access-Control-Allow-Origin）に使う Origin。
+    # 実メソッドの CORS は Lambda 側ヘッダで付与する（OPTIONS プリフライトは APIGW が処理）。
+    CORS_ALLOW_ORIGIN  = var.cors_allow_origin
+    S3_BUCKET_NAME     = aws_s3_bucket.mail.bucket
+    S3_REGION          = var.aws_region
+    USERNAME_DELIMITER = var.username_delimiter
   }
 }
 
@@ -129,15 +141,69 @@ module "api_delete_email" {
   tags = merge(var.tags, { Name = "${var.project_name}-DeleteEmail" })
 }
 
+# API: 個人設定（Slack 通知連携）— 単一 Lambda で httpMethod ルーティング（ADR-0011 D-5）
+#   GET / PUT / DELETE /settings/slack + POST /settings/slack/test
+module "api_settings_slack" {
+  source = "./modules/lambda"
+
+  function_name = "${var.project_name}-SettingsSlack"
+  description   = "Slack 通知連携の設定 CRUD とテスト通知を送る"
+
+  working_dir        = "${local.lambda_source_dir}/api/settings"
+  archive_output_dir = local.archive_output_dir
+  handler            = "slack.handler"
+
+  runtime               = var.lambda_runtime
+  role_arn              = aws_iam_role.api_lambda.arn
+  environment_variables = local.common_environment
+  log_retention_days    = var.lambda_log_retention_days
+  timeout               = var.lambda_timeout_api
+
+  tags = merge(var.tags, { Name = "${var.project_name}-SettingsSlack" })
+}
+
+# 新規メールの Slack 通知（S3 トリガー。ADR-0011 D-3 改訂 / レビュー後修正 2026-12-31）
+#   handleReceiveSESMail から分離: users/<user>/new/ へのオブジェクト配置を
+#   トリガーに通知を送る。Slack の遅延・失敗がメール処理経路（SNS バッチ）に影響しない。
+module "slack_notify" {
+  source = "./modules/lambda"
+
+  function_name = "${var.project_name}-SlackNotify"
+  description   = "S3 の users/*/new/ 配置をトリガーに新規メールの Slack 通知を送る（設定が有効な場合のみ）"
+
+  working_dir        = "${local.lambda_source_dir}/slack-notify"
+  archive_output_dir = local.archive_output_dir
+  handler            = "index.handler"
+
+  runtime               = var.lambda_runtime
+  role_arn              = aws_iam_role.notify_lambda.arn
+  environment_variables = local.common_environment
+  log_retention_days    = var.lambda_log_retention_days
+  timeout               = var.lambda_timeout_notify
+
+  tags = merge(var.tags, { Name = "${var.project_name}-SlackNotify" })
+}
+
+# S3 トリガーの許可（S3 → Lambda）。バケット側の通知設定は s3.tf の
+# aws_s3_bucket_notification.mail が参照する。
+resource "aws_lambda_permission" "s3_invoke_slack_notify" {
+  statement_id  = "AllowExecutionFromS3"
+  action        = "lambda:InvokeFunction"
+  function_name = module.slack_notify.function_name
+  principal     = "s3.amazonaws.com"
+  source_arn    = aws_s3_bucket.mail.arn
+}
+
 # ---------------------------------------------------------------------------
 # Lambda 呼び出し許可（API Gateway → Lambda）
 # ---------------------------------------------------------------------------
 
 resource "aws_lambda_permission" "api_gateway" {
   for_each = {
-    list     = module.api_list_emails.function_name
-    retrieve = module.api_retrieve_email.function_name
-    delete   = module.api_delete_email.function_name
+    list           = module.api_list_emails.function_name
+    retrieve       = module.api_retrieve_email.function_name
+    delete         = module.api_delete_email.function_name
+    settings_slack = module.api_settings_slack.function_name
   }
 
   statement_id  = "AllowExecutionFromAPIGateway"

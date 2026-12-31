@@ -1,0 +1,7 @@
+{
+  "name": "example-mail-slack-notify",
+  "version": "1.0.0",
+  "description": "新規メール Slack 通知 Lambda 関数 (S3 トリガー。AWS SDK v3 / fetch は Lambda ランタイム組み込みのため依存関係を持たない)",
+  "private": true,
+  "type": "module"
+}

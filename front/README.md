@@ -109,11 +109,47 @@ EmailService は取得済みの一覧をインスタンス変数にキャッシ�
 docker compose build front
 docker compose up -d front
 
+# 新規クローン直後（front/core/node_modules が無い場合）は、まずコンテナ内で依存をインストールする
+docker compose exec front npm install --legacy-peer-deps
+
 # コンテナ内で起動（working dir は /code = front/core）
 docker compose exec front npm start   # = ng serve --host 0.0.0.0
 ```
 
 ブラウザは `http://localhost:14200/` を開く。
+
+> **⚠️ 依存関係はイメージに入っていない**: Dockerfile（`docker/angular/Dockerfile`）と
+> Compose の起動手順は npm 依存をインストールしない（Chromium のみ）。`front/core` は
+> ボリュームマウント（`/code`）のため、イメージ側に node_modules を置いてもマウントで隠れる。
+> したがって**新規クローン後は必ず上記の `npm install --legacy-peer-deps`（コンテナ内で実行）が必須**。
+> これを怠ると `ng` 自体が起動せず、`npm start` / `npm test` / `npm run build` がすべて失敗する。
+
+### テスト・ビルドはコンテナ内で完結させる（ホストに Node をインストールしない）
+
+karma + ChromeHeadless に必要な Chromium はイメージ内に恒久インストール済み
+（`docker/angular/Dockerfile`、`CHROME_BIN=/usr/bin/chromium`、ADR-0009 E-1）。
+ただし **npm 依存はイメージに入っていない**ため、`front/core/node_modules` は
+コンテナ（Linux）用バイナリ前提で**各自がインストールする**（下記手順参照）。
+node_modules はコンテナ（Linux）用バイナリ前提のため、
+**テスト・ビルドは必ず front コンテナ内で実行する**（infra/ の Terraform と同じ運用方針）。
+
+```sh
+# リポジトリルートで
+# 新規クローン直後（front/core/node_modules が無い場合）は、まずコンテナ内で依存をインストールする。
+# Dockerfile / Compose の起動手順は依存をインストールしないため、これを怠ると ng が起動できない。
+docker compose exec front npm install --legacy-peer-deps
+
+docker compose exec front npm test -- --watch=false --configuration ci   # ユニットテスト（karma）
+docker compose exec front npm run build                                  # プロダクションビルド
+```
+
+> node_modules が既に存在する場合はインストール手順は不要
+> （`ls front/core/node_modules/.bin/ng` で確認できる。ホスト側に Windows / 別プラットフォーム用の
+> node_modules がある場合も、コンテナ内でインストールし直すこと）。
+
+> **⚠️ ホスト側（macOS）で直接 `ng test` / `ng build` を実行しないこと。**
+> node_modules のプラットフォームバイナリ（sass-embedded / esbuild）が Linux 用のため、
+> ホストではビルドが失敗する（"Dispatcher closed before compilation completed" 等）。
 
 > **⚠️ Vite watcher に注意（macOS Docker Desktop）**: Angular v22 の dev サーバーは Vite ベースで、
 > その watcher（inotify）は macOS Docker Desktop 上で**ホスト側ファイル変更を検知しない**。
@@ -142,6 +178,8 @@ npm start                        # ng serve --host 0.0.0.0 → http://localhost:
 
 ## 既知の留意点
 
+- **新規クローンには `front/core/node_modules` が無い**: Dockerfile / Compose は依存をインストールしないため、
+  `npm start` / `npm test` / `npm run build` の前にコンテナ内で `docker compose exec front npm install --legacy-peer-deps` を実行すること（上記「開発環境の起動」参照）
 - `environment.*.ts` 群は gitignore のため、リポジトリには実値（Cognito ID・API URL）が入っていない前提
 - `email-detail` は HTML メールを `[innerHTML]` でそのまま描画しており、サニタイズ（DomSanitizer 等）されていない
 - `email-list` の一括既読は「詳細取得 API を ID 数分呼ぶ」実装（retrieve = 既読化をバックエンドが兼務）

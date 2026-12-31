@@ -1,10 +1,10 @@
 <div class="page-layout">
-  <!-- ツールバー: アプリ名（左）+ サインアウト（右）（ADR-0008 3-a / 3-d） -->
+  <!-- ツールバー: アプリ名（左）+ アプリメニュー（右: 設定 / マニュアル / サインアウト）（ADR-0011 D-1） -->
   <mat-toolbar color="primary" class="mail-toolbar">
     <mat-icon class="mail-toolbar__icon" aria-hidden="true">mark_email_unread</mat-icon>
     <span class="mail-toolbar__title">{{ appName }}</span>
     <span class="mail-toolbar__spacer"></span>
-    <app-signout></app-signout>
+    <app-menu></app-menu>
   </mat-toolbar>
 
   <!-- アクションバー: 一括操作（アクション選択 + 実行）（ADR-0008 3-a） -->

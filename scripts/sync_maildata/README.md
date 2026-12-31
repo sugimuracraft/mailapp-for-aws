@@ -16,8 +16,8 @@
 別途実行する（`recover_on_borrowing` と同じ 2ステップ方式）。
 
 **`check` / `plan` は AWS に対して読み取りのみ**なので、読み取り専用プロファイル
-（`123456789012_ReadOnlyAccess`）で実行できる。`apply` だけ書き込み権限
-（`123456789012_AdministratorAccess`）が必要。
+（`<aws-account-id>_ReadOnlyAccess`）で実行できる。`apply` だけ書き込み権限
+（`<aws-account-id>_AdministratorAccess`）が必要。
 
 ## 使用タイミング（症状）
 
@@ -26,7 +26,7 @@
 - メール詳細を開くと `NoSuchKey` エラー（`status_mismatch`）
 
 > **2026-12 の調査例**: `check --region us-west-2` で **s3_only 合計 350 件**
-> （`kohei` 257 / `dobina` 92 / `info` 1、`ddb_only`・`status_mismatch` はいずれも0）
+> （`<user-a>` 257 / `<user-b>` 92 / `info` 1、`ddb_only`・`status_mismatch` はいずれも0）
 > を検出。`${target_address}` の 279 オブジェクトに対し DDB 行は 22 件しかなく、
 > 257 件が front に表示されない状態だった。
 
@@ -50,8 +50,8 @@ S3 側には過去の一括コピー／移行の痕跡（`LastModified` が同�
   - コンテナ内 AWS CLI は **v1**: `AWS_REGION` 環境変数を読まないため、
     コマンドには **`--region` を明示**する（本ドキュメントの例はすべて明示済み）
 - AWS プロファイル（ホスト `~/.aws/credentials` からコンテナへ引き継がれる）
-  - `check` / `plan`: `123456789012_ReadOnlyAccess`（読み取り専用）
-  - `apply`: `123456789012_AdministratorAccess`（書き込み）
+  - `check` / `plan`: `<aws-account-id>_ReadOnlyAccess`（読み取り専用）
+  - `apply`: `<aws-account-id>_AdministratorAccess`（書き込み）
 
 すべてリポジトリルートから実行する。`plan` の出力先 `/code/...` はコンテナ内で
 `./infra/...`（ホスト）に対応する（バインドマウント）。
@@ -63,7 +63,7 @@ S3 側には過去の一括コピー／移行の痕跡（`LastModified` が同�
 ### 1. 不整合の検出（`check`・読み取り専用）
 
 ```bash
-export AWS_PROFILE="123456789012_AdministratorAccess"
+export AWS_PROFILE="<aws-account-id>_AdministratorAccess"
 target_address='user@example.com'
 
 # 特定ユーザー（${target_address} のようにメール形式でも可）
@@ -193,16 +193,16 @@ apply は `put-item` / `delete-item` を逐次実行（冪等）。
 ## 注意事項
 
 - **`check` / `plan` は読み取り専用**（S3 の GetObject/Ls、DDB の Query/Scan のみ）。
-  `551469680497_ReadOnlyAccess` で安全に実行できる。**書き込みはしない**。
+  `<aws-account-id>_ReadOnlyAccess` で安全に実行できる。**書き込みはしない**。
 - **apply は本番 DynamoDB を変更する**。必ず `plan` → ペイロード確認 → apply の順で、
-  書き込み権限（`551469680497_AdministratorAccess`）で実行すること。
+  書き込み権限（`<aws-account-id>_AdministratorAccess`）で実行すること。
 - `receivedAt` は SES `Received:` ヘッダー（= Lambda の `mail.timestamp` と同源）から
   復元する。ヘッダーが無い稀なケースのみ S3 `LastModified` にフォールバックするが、
   `read/` 対象では LastModified が「読まれた時刻」になり得るため、可能なら
   `manifest.json` と .eml を突合して確認すること。
 - `from` は `Return-Path`（envelope sender）。Lambda が保存していた
   `commonHeaders.returnPath` に対応する（表示用 `From` ヘッダーとは異なることがある）。
-- `plan` は該当 user の prefix を丸ごと DL する（今回の kohei で 279 object / 約数 MB）。
+- `plan` は該当 user の prefix を丸ごと DL する（対象 user で 279 object / 約数 MB）。
   巨大メールボックスでは DL 時間に注意。
 - `status_mismatch` の修復は「DDB を S3 実配置に合わせる」方向。例: DDB=`read` だが
   object が `new/` にある場合は DDB を `new` に戻す（front では未読として再表示され、
